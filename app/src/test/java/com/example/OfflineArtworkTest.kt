@@ -144,6 +144,16 @@ class OfflineArtworkTest {
             assertEquals("/normal/front/2/5/$alternateId.jpg", requests.last())
             assertArrayEquals(image, sd.readBytes())
             assertEquals(false, hd.exists())
+
+            sd.writeBytes(byteArrayOf(1, 2, 3))
+            val beforeRefresh = requests.size
+            assertEquals(
+                "Available offline.",
+                repository.downloadCard(wrongLanguage, ArtworkQuality.SD, replaceExisting = true)
+            )
+            assertEquals(beforeRefresh + 1, requests.size)
+            assertEquals("/normal/front/2/5/$alternateId.jpg", requests.last())
+            assertArrayEquals(image, sd.readBytes())
             assertEquals(ArtworkQuality.SD, repository.defaultQuality.first())
         } finally {
             sd.delete()

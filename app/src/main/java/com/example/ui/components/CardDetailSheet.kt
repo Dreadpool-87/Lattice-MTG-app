@@ -824,13 +824,13 @@ private fun CardInspectorArtwork(
     var enlarged by remember { mutableStateOf(false) }
     val source = (if (showBack) back else front) ?: front ?: back
     val description = if (!hasBackSide) card.name else "${card.name} · ${if (showBack || front == null) "back" else "front"}"
-    val request = remember(context, source, isOnline) {
+    val request = remember(context, source, isOnline, artworkRevision) {
         if (source == null) return@remember null
         ImageRequest.Builder(context)
             .data(source)
             .apply {
                 if (source is File) {
-                    memoryCacheKey("${source.path}:${source.lastModified()}:${source.length()}")
+                    memoryCacheKey("${source.path}:${source.lastModified()}:${source.length()}:$artworkRevision")
                 }
             }
             .networkCachePolicy(if (isOnline) CachePolicy.ENABLED else CachePolicy.DISABLED)
