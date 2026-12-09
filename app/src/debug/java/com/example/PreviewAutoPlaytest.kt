@@ -17,15 +17,17 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
@@ -34,13 +36,47 @@ private data class GoldfishCheckpoint(val turn: Int, val runs: List<GoldfishSnap
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PreviewAutoPlaytest() {
-    val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var target by remember { mutableStateOf(6) }
+    var open by rememberSaveable { mutableStateOf(false) }
+    var target by rememberSaveable { mutableStateOf(6) }
+    var seed by rememberSaveable { mutableStateOf<Int?>(null) }
+    var completedTurn by rememberSaveable { mutableStateOf(0) }
+    var requestedTurn by remember { mutableStateOf<Int?>(null) }
     var batch by remember { mutableStateOf<GoldfishBatch?>(null) }
     var results by remember { mutableStateOf(emptyList<GoldfishCheckpoint>()) }
     var expandedRun by remember { mutableStateOf<Int?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val restoring = completedTurn > 0 && results.isEmpty()
+    val busy = requestedTurn != null || restoring && error == null
+    LaunchedEffect(open, requestedTurn) {
+        if (!open) return@LaunchedEffect
+        val requested = requestedTurn ?: completedTurn.takeIf { restoring && error == null }
+            ?: return@LaunchedEffect
+        val runSeed = checkNotNull(seed)
+        val active = batch ?: GoldfishBatch(runSeed)
+        try {
+            val newResults = withContext(Dispatchers.Default) {
+                goldfishCheckpoints.filter { it > active.checkpoint && it <= requested }.map { turn ->
+                    ensureActive()
+                    GoldfishCheckpoint(turn, active.advanceTo(turn))
+                }
+            }
+            batch = active
+            results = results + newResults
+            completedTurn = requested
+            if (requestedTurn != null) {
+                target = goldfishCheckpoints.firstOrNull { it > requested } ?: requested
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            batch = null
+            results = emptyList()
+            error = "Could not finish the playtest. Try again to resume the same runs."
+        } finally {
+            requestedTurn = null
+        }
+    }
 
     OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
         Text("Automatic playtest · Preview")
@@ -48,7 +84,7 @@ internal fun PreviewAutoPlaytest() {
     if (!open) return
 
     val latest = results.lastOrNull()
-    val lastTurn = latest?.turn ?: 0
+    val lastTurn = completedTurn
     val canContinue = latest?.runs?.any { it.outcome == GoldfishOutcome.ACTIVE } == true
     val lastRunComplete = latest != null && (!canContinue || lastTurn == goldfishCheckpoints.last())
 
@@ -64,6 +100,11 @@ internal fun PreviewAutoPlaytest() {
                     "Preview Lifegain · Fixed 60-card deck. Five runs on the play and five on the draw. The opponent passes and never blocks.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                Text(
+                    "The pilot scripts this deck’s effects. It skips opponent spells, blockers, responses and casting outside your first main phase.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                seed?.let { Text("Seed: $it", style = MaterialTheme.typography.bodySmall) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (turn in goldfishCheckpoints) {
                         FilterChip(
@@ -74,7 +115,8 @@ internal fun PreviewAutoPlaytest() {
                         )
                     }
                 }
-                if (busy) Text("Playing ten hands…")
+                if (busy) Text(if (restoring) "Restoring runs…" else "Playing ten hands…")
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 for (checkpoint in results) {
                     val runs = checkpoint.runs
                     val lethal = runs.count { it.outcome == GoldfishOutcome.WON }
@@ -113,35 +155,31 @@ internal fun PreviewAutoPlaytest() {
                     TextButton(enabled = !busy, onClick = {
                         batch = null
                         results = emptyList()
+                        seed = null
+                        completedTurn = 0
                         target = 6
                         expandedRun = null
+                        error = null
                     }) { Text("Set up new runs") }
                 }
             }
         },
         confirmButton = {
             Button(
-                enabled = !busy && target > lastTurn && !lastRunComplete,
+                enabled = !busy && (restoring || target > lastTurn && !lastRunComplete),
                 onClick = {
-                    val active = batch ?: GoldfishBatch(Random.nextInt()).also { batch = it }
-                    val requestedTurn = target
-                    busy = true
+                    if (seed == null) seed = Random.nextInt()
+                    error = null
                     expandedRun = null
-                    scope.launch {
-                        try {
-                            val newResults = withContext(Dispatchers.Default) {
-                                goldfishCheckpoints.filter { it > lastTurn && it <= requestedTurn }.map { turn ->
-                                    GoldfishCheckpoint(turn, active.advanceTo(turn))
-                                }
-                            }
-                            results = results + newResults
-                            target = goldfishCheckpoints.firstOrNull { it > requestedTurn } ?: requestedTurn
-                        } finally {
-                            busy = false
-                        }
-                    }
+                    requestedTurn = if (restoring) completedTurn else target
                 }
-            ) { Text(if (latest == null) "Run 10" else "Continue to $target") }
+            ) {
+                Text(when {
+                    restoring -> "Restore runs"
+                    latest == null -> "Run 10"
+                    else -> "Continue to $target"
+                })
+            }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = { open = false }) { Text("Close") } }
     )

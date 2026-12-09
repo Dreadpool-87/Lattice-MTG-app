@@ -37,10 +37,23 @@ class PreviewGoldfishTest {
 
     @Test
     fun tappedLandStillGainsLifeAndCannotPayOnFirstTurn() {
-        val game = GoldfishGame(listOf(BARRENS, WARDEN, PLAINS) + List(10) { SWAMP }, onPlay = true)
+        val opening = listOf(BARRENS, WARDEN, WELCOME, PRIDEMATE, ORATOR, ALARM, OVERSEER)
+        val game = GoldfishGame(opening + PLAINS, onPlay = true)
         game.advanceTo(1)
         assertEquals(21, game.snapshot().life)
         assertFalse(game.snapshot().actionLog.any { "Cast Soul Warden" in it })
+        game.advanceTo(2)
+        assertTrue(game.snapshot().actionLog.any { "Turn 2 · Cast Soul Warden" in it })
+    }
+
+    @Test
+    fun untappedLandTakesPriorityAndCannotPayForTheWrongColor() {
+        val opening = listOf(BARRENS, WARDEN, SWAMP, ORATOR, PRIDEMATE, ALARM, OVERSEER)
+        val game = GoldfishGame(opening + PLAINS, onPlay = true)
+        game.advanceTo(1)
+        assertTrue(game.snapshot().actionLog.any { "Turn 1 · Played Swamp" in it })
+        assertFalse(game.snapshot().actionLog.any { "Cast Soul Warden" in it })
+        assertEquals(20, game.snapshot().life)
         game.advanceTo(2)
         assertTrue(game.snapshot().actionLog.any { "Turn 2 · Cast Soul Warden" in it })
     }

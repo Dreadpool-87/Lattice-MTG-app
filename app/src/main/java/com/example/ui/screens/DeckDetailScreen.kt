@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -100,6 +101,7 @@ fun DeckDetailScreen(
     val analytics = uiState.analytics
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val playtestState = rememberSaveableStateHolder()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddPicker by remember { mutableStateOf(false) }
@@ -453,7 +455,9 @@ fun DeckDetailScreen(
                     }
 
                     3 -> {
-                        PreviewAutoPlaytest()
+                        playtestState.SaveableStateProvider("automatic-playtest") {
+                            PreviewAutoPlaytest()
+                        }
                         PlaytestGoldfishTab(
                             playtest = uiState.playtest,
                             onDealSeven = { viewModel.startNewTestHand(isMulligan = false) },
