@@ -19,6 +19,7 @@ import com.example.data.repository.PreferencesRepository
 import com.example.data.repository.artworkImageTargets
 import com.example.data.repository.artworkTargets
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
@@ -36,6 +37,8 @@ import org.robolectric.shadows.ShadowStatFs
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 
 @RunWith(RobolectricTestRunner::class)
@@ -64,6 +67,51 @@ class OfflineArtworkTest {
         )))
         assertEquals(listOf(ArtworkSide.FRONT, ArtworkSide.BACK), artworkImageTargets(listOf(both)).map { it.side })
         assertEquals(listOf(ArtworkSide.FRONT), artworkImageTargets(listOf(shared)).map { it.side })
+    }
+
+    @Test
+    fun cancelledDownloadCannotOverwriteTheNextSelection() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, LatticeDatabase::class.java).build()
+        val preferences = PreferencesRepository(context)
+        val catalog = OfflineCatalogRepository(context, database, preferences)
+        val requestStarted = CompletableDeferred<Unit>()
+        val finishRequest = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requestStarted.complete(Unit)
+            check(finishRequest.await(10, TimeUnit.SECONDS))
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(404).message("Not found").body(byteArrayOf().toResponseBody()).build()
+        }.build()
+        val repository = OfflineArtworkRepository(context, database, preferences, catalog, client)
+        ShadowStatFs.registerStats(context.filesDir, 10_000, 9_000, 9_000)
+        try {
+            preferences.setOfflineOnlyMode(false)
+            val card = StarterCards.cards.first().copy(
+                id = "sf-$alternateId", scryfallId = alternateId, imageUri = null, cardFacesJson = ""
+            )
+            database.cardDao().upsertAllPreservingState(listOf(card))
+            database.vaultCollectionDao().saveSnapshot("Cancel test", mapOf(card.id to 1), replace = false, complete = true)
+            repository.prepare(ArtworkSelection.Collection)
+            assertEquals(1, withTimeout(10_000) { repository.state.first { !it.busy } }.remaining)
+            repository.download()
+            withTimeout(10_000) { requestStarted.await() }
+
+            repository.stop()
+            finishRequest.countDown()
+            withTimeout(10_000) { repository.state.first { !it.busy } }
+            val nextSelection = ArtworkSelection.Decks(emptySet())
+            repository.prepare(nextSelection)
+            val next = withTimeout(10_000) { repository.state.first { !it.busy } }
+            assertEquals(nextSelection, next.selection)
+            assertEquals("No downloadable artwork was found for this selection.", next.message)
+            assertEquals(0, next.remaining)
+        } finally {
+            finishRequest.countDown()
+            repository.stop()
+            ShadowStatFs.unregisterStats(context.filesDir)
+            database.close()
+        }
     }
 
     @Test
