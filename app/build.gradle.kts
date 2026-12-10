@@ -69,9 +69,8 @@ android {
 }
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
-  providers.gradleProperty("previewVersionCode").map(String::toInt).orNull?.let { code ->
-    variant.outputs.forEach { output -> output.versionCode.set(code) }
-  }
+  val previewCode = providers.gradleProperty("previewVersionCode").map(String::toInt).getOrElse(8)
+  variant.outputs.forEach { output -> output.versionCode.set(previewCode) }
 }
 
 // Some unused dependencies are commented out below instead of being removed.
