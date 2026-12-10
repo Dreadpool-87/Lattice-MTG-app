@@ -29,3 +29,9 @@ jobs:
             -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest
+      - name: Lint Preview
+        if: startsWith(github.head_ref, 'preview/')
+        run: ./gradlew :app:lintDebug
+      - name: Build Preview for CI verification
+        if: startsWith(github.head_ref, 'preview/')
+        run: ./gradlew :app:assembleDebug
