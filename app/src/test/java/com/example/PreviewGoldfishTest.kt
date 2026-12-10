@@ -76,14 +76,16 @@ class PreviewGoldfishTest {
     @Test
     fun continuationPreservesRunsAndMatchesAnUninterruptedBatch() {
         assertEquals(60, previewGoldfishDeck.size)
-        val batch = GoldfishBatch(421)
+        val batch = GoldfishBatch(2)
         val atSix = batch.advanceTo(6)
         assertEquals(10, atSix.size)
         assertEquals(5, atSix.count { it.onPlay })
+        assertTrue(atSix.any { it.outcome == GoldfishOutcome.ACTIVE })
+        assertTrue(atSix.any { it.outcome != GoldfishOutcome.ACTIVE })
         batch.advanceTo(12)
         batch.advanceTo(18)
         val atTwentyFour = batch.advanceTo(24)
-        assertEquals(GoldfishBatch(421).advanceTo(24), atTwentyFour)
+        assertEquals(GoldfishBatch(2).advanceTo(24), atTwentyFour)
         atSix.zip(atTwentyFour).forEach { (early, late) ->
             assertEquals(early.actionLog, late.actionLog.take(early.actionLog.size))
             if (early.outcome != GoldfishOutcome.ACTIVE) assertEquals(early, late)

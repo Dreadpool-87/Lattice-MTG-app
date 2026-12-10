@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,7 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -36,15 +39,28 @@ private data class GoldfishCheckpoint(val turn: Int, val runs: List<GoldfishSnap
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PreviewAutoPlaytest() {
+    val context = LocalContext.current
+    val progress = remember(context) {
+        context.getSharedPreferences("preview_automatic_playtest_v1", Context.MODE_PRIVATE)
+    }
     var open by rememberSaveable { mutableStateOf(false) }
-    var target by rememberSaveable { mutableStateOf(6) }
-    var seed by rememberSaveable { mutableStateOf<Int?>(null) }
-    var completedTurn by rememberSaveable { mutableStateOf(0) }
+    var seed by remember { mutableStateOf(progress.getString("seed", null)?.toIntOrNull()) }
+    var completedTurn by remember { mutableStateOf(progress.getInt("completedTurn", 0)) }
+    var target by rememberSaveable {
+        mutableStateOf(goldfishCheckpoints.firstOrNull { it > completedTurn } ?: goldfishCheckpoints.last())
+    }
     var requestedTurn by remember { mutableStateOf<Int?>(null) }
     var batch by remember { mutableStateOf<GoldfishBatch?>(null) }
     var results by remember { mutableStateOf(emptyList<GoldfishCheckpoint>()) }
     var expandedRun by remember { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    fun saveProgress() {
+        progress.edit {
+            putString("seed", seed?.toString())
+            putInt("completedTurn", completedTurn)
+        }
+    }
 
     val restoring = completedTurn > 0 && results.isEmpty()
     val busy = requestedTurn != null || restoring && error == null
@@ -64,6 +80,7 @@ internal fun PreviewAutoPlaytest() {
             batch = active
             results = results + newResults
             completedTurn = requested
+            saveProgress()
             if (requestedTurn != null) {
                 target = goldfishCheckpoints.firstOrNull { it > requested } ?: requested
             }
@@ -157,6 +174,7 @@ internal fun PreviewAutoPlaytest() {
                         results = emptyList()
                         seed = null
                         completedTurn = 0
+                        saveProgress()
                         target = 6
                         expandedRun = null
                         error = null
@@ -168,7 +186,10 @@ internal fun PreviewAutoPlaytest() {
             Button(
                 enabled = !busy && (restoring || target > lastTurn && !lastRunComplete),
                 onClick = {
-                    if (seed == null) seed = Random.nextInt()
+                    if (seed == null) {
+                        seed = Random.nextInt()
+                        saveProgress()
+                    }
                     error = null
                     expandedRun = null
                     requestedTurn = if (restoring) completedTurn else target
