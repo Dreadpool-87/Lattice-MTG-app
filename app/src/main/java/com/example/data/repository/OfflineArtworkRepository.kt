@@ -10,6 +10,7 @@ import com.example.data.remote.ScryfallCardDto
 import com.example.domain.CardJsonCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -175,8 +176,9 @@ class OfflineArtworkRepository(
     val allCardsReady = combine(catalog.manifest, catalog.installed) { manifest, installed ->
         manifest?.packs?.any { it.id == "all" } == true || "all" in installed
     }
-    @Volatile private var pending = emptyList<ArtworkImage>()
-    @Volatile private var job: Job? = null
+    private val operationLock = Any()
+    private var pending = emptyList<ArtworkImage>()
+    private var job: Job? = null
 
     suspend fun checkAvailability() {
         availableManifest()
@@ -194,17 +196,17 @@ class OfflineArtworkRepository(
         return options.values.sortedBy { it.label.lowercase(Locale.ROOT) }
     }
 
-    fun resetSelection() {
+    fun resetSelection() = synchronized(operationLock) {
         if (_state.value.busy) return
         pending = emptyList()
         _state.value = ArtworkDownloadState()
     }
 
-    fun prepare(selection: ArtworkSelection, quality: ArtworkQuality = ArtworkQuality.SD) {
+    fun prepare(selection: ArtworkSelection, quality: ArtworkQuality = ArtworkQuality.SD) = synchronized(operationLock) {
         if (_state.value.busy) return
         pending = emptyList()
-        _state.value = ArtworkDownloadState(selection = selection, quality = quality, busy = true, message = "Preparing the selection…")
-        launchDownloadJob("Preparation stopped.") {
+        val preparing = ArtworkDownloadState(selection = selection, quality = quality, busy = true, message = "Preparing the selection…")
+        launchDownloadJob(preparing, "Preparation stopped.") {
             var localSetDataOnly = false
             val cards = when (selection) {
                 ArtworkSelection.Collection -> database.vaultCollectionDao().observeCards().first().map { it.card.asArtworkCard() }
@@ -251,10 +253,10 @@ class OfflineArtworkRepository(
         }
     }
 
-    fun download() {
+    fun download() = synchronized(operationLock) {
         if (_state.value.busy || pending.isEmpty()) return
-        _state.value = _state.value.copy(busy = true, downloading = true, checked = 0, message = null)
-        launchDownloadJob("Download stopped. Finished images are still available offline.") {
+        val downloading = _state.value.copy(busy = true, downloading = true, checked = 0, message = null)
+        launchDownloadJob(downloading, "Download stopped. Finished images are still available offline.") {
             val batch = pending
             var checked = 0
             var missing = 0
@@ -292,29 +294,41 @@ class OfflineArtworkRepository(
         }
     }
 
-    fun stop() = job?.cancel()
+    fun stop() {
+        synchronized(operationLock) { job?.cancel() }
+    }
 
-    private fun launchDownloadJob(cancelMessage: String, work: suspend () -> Unit) {
-        val running = scope.launch {
+    private fun launchDownloadJob(
+        initialState: ArtworkDownloadState,
+        cancelMessage: String,
+        work: suspend () -> Unit
+    ) {
+        val running = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 work()
             } catch (cancelled: CancellationException) {
                 PreviewLog.record("Artwork", "Operation cancelled.")
-                _state.value = _state.value.copy(message = cancelMessage)
                 throw cancelled
             } catch (error: Exception) {
                 PreviewLog.record("Artwork", "Operation failed (${error.javaClass.simpleName}).")
                 _state.value = _state.value.copy(message = error.message ?: "Artwork download stopped.")
-            } finally {
-                _state.value = _state.value.copy(busy = false, downloading = false)
             }
         }
         job = running
-        running.invokeOnCompletion {
-            if (job === running && _state.value.busy) {
-                _state.value = _state.value.copy(busy = false, downloading = false, message = cancelMessage)
+        running.invokeOnCompletion { cause ->
+            synchronized(operationLock) {
+                // Publish idle only after this job can no longer update progress or pending images.
+                job = null
+                val current = _state.value
+                _state.value = current.copy(
+                    busy = false,
+                    downloading = false,
+                    message = if (cause is CancellationException) cancelMessage else current.message
+                )
             }
         }
+        _state.value = initialState
+        running.start()
     }
 
     private suspend fun availableManifest(): OfflineCatalogManifest? = try {
