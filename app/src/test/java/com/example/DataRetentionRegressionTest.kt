@@ -82,6 +82,52 @@ class DataRetentionRegressionTest {
     }
 
     @Test
+    fun gameChangerMetadataSurvivesOlderPacksAndUpdatesAcrossPrintings() = runTest {
+        val dao = database.cardDao()
+        val dto = ScryfallCardDto(
+            id = "00000000-0000-4000-8000-000000000001",
+            oracleId = "00000000-0000-4000-8000-000000000000",
+            name = "Test Game Changer", isGameChanger = true, gameChangerCategory = "tutor"
+        )
+        val printing = dto.toCardEntity().copy(isBookmarked = true)
+        dao.insertIgnore(printing)
+        val older = dto.copy(isGameChanger = null, gameChangerCategory = null).toCardEntity()
+        dao.storeCatalogPrinting(older)
+        assertEquals(true, dao.getCardById(printing.id)?.isGameChanger)
+        assertTrue(dao.getCardById(printing.id)?.isBookmarked == true)
+        val variant = older.copy(id = "sf-variant", scryfallId = "variant")
+        dao.upsertPreservingState(variant)
+        assertEquals("tutor", dao.getCardById(variant.id)?.gameChangerCategory)
+        assertEquals(2, dao.searchCards("", "All", "All", false, null, "", 10, gameChangerFilter = "tutor").first().size)
+        dao.upsertPreservingState(dto.copy(isGameChanger = false, gameChangerCategory = null).toCardEntity())
+        assertEquals(false, dao.getCardById(variant.id)?.isGameChanger)
+        assertEquals(null, dao.getCardById(variant.id)?.gameChangerCategory)
+        assertTrue(dao.searchCards("", "All", "All", false, null, "", 10, gameChangerFilter = "all").first().isEmpty())
+    }
+
+    @Test
+    fun commanderAnalyticsCountsCommandZoneAndShowsUnknownWithoutCountingSideboard() = runTest {
+        val dao = database.cardDao()
+        val card = StarterCards.cards.first().copy(id = "gc", isGameChanger = true, gameChangerCategory = "fastmana")
+        val unknown = card.copy(id = "unknown-gc", isGameChanger = null, gameChangerCategory = null)
+        val side = card.copy(id = "side-gc")
+        listOf(card, unknown, side).forEach { dao.insertIgnore(it) }
+        val deckId = database.deckDao().insertDeckWithEntries(
+            DeckEntity(name = "Commander test", format = "Commander"),
+            listOf(
+                DeckEntryEntity(deckId = 0, cardId = card.id, quantity = 1, zone = DeckZones.COMMANDER),
+                DeckEntryEntity(deckId = 0, cardId = unknown.id, quantity = 2),
+                DeckEntryEntity(deckId = 0, cardId = side.id, quantity = 1, zone = DeckZones.SIDEBOARD)
+            )
+        )
+        val note = DeckAnalytics.analyze(checkNotNull(database.deckDao().getDeckWithEntriesOnce(deckId)))
+            .validationNotes.single { it.title.startsWith("Game Changers:") }
+        assertEquals("Game Changers: 1", note.title)
+        assertTrue(note.detail.contains("Permanent fast mana: 1"))
+        assertTrue(note.detail.contains("2 cards have unknown status"))
+    }
+
+    @Test
     fun startupSeedsOnlyCardsAndPreservesExistingDecks() = runTest {
         seedStarterCatalogIfEmpty(database.cardDao())
         assertEquals(StarterCards.cards.size, database.cardDao().getCardCount())

@@ -351,6 +351,15 @@ fun CardInspectorSheet(
                         }
                     }
 
+                    if (card.isGameChanger == true) {
+                        Text(
+                            text = "Game Changer · ${com.example.domain.GameChangers.categoryLabel(card.gameChangerCategory)}",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(top = 8.dp).testTag("card_game_changer")
+                        )
+                    }
+
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 12.dp),
                         color = MaterialTheme.colorScheme.outlineVariant

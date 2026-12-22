@@ -90,7 +90,10 @@ class OfflineCatalogRepository(
     }
 
     suspend fun installBundledCatalog() = mutex.withLock {
-        if ("all" in installed.first()) return@withLock
+        if ("all" in installed.first()) {
+            withContext(Dispatchers.IO) { backfillBundledGameChangers() }
+            return@withLock
+        }
         val pack = OfflineCatalogPack(
             "all", "All cards",
             bundledMetadata.getProperty("count").toInt(),
@@ -101,10 +104,52 @@ class OfflineCatalogRepository(
         try {
             withContext(Dispatchers.IO) {
                 context.assets.open("offline-catalog/all.pack").use { importPack(pack, it) }
+                backfillBundledGameChangers()
             }
         } finally {
             _downloading.value = null
         }
+    }
+
+    // This dated, complete positive list was checked against every Oracle ID in
+    // the bundled pack. Do not extrapolate negative status to unrelated cards.
+    internal suspend fun backfillBundledGameChangers() {
+        val prefs = context.getSharedPreferences("catalog_game_changers", Context.MODE_PRIVATE)
+        val snapshot = "2026-12-22"
+        if (prefs.getString("snapshot", null) == snapshot) return
+        val positives = context.assets.open("game-changers.tsv").bufferedReader().useLines { lines ->
+            lines.filter { it.isNotBlank() && !it.startsWith("#") }.associate { line ->
+                val (oracleId, category) = line.split('\t')
+                check(oracleId.matches(PRINTING_ID) && category.isNotBlank())
+                oracleId to category
+            }
+        }
+        val bundledIds = HashSet<String>()
+        context.assets.open("offline-catalog/all.pack").use { file ->
+            GZIPInputStream(file).source().buffer().use { source ->
+                val reader = JsonReader.of(source)
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        if (reader.nextName() == "oracle_id") bundledIds.add(reader.nextString())
+                        else reader.skipValue()
+                    }
+                    reader.endObject()
+                }
+                reader.endArray()
+                check(reader.peek() == JsonReader.Token.END_DOCUMENT)
+            }
+        }
+        check(bundledIds.size == bundledMetadata.getProperty("count").toInt() &&
+            bundledIds.containsAll(positives.keys))
+        database.withTransaction {
+            val dao = database.cardDao()
+            positives.forEach { (id, category) -> dao.backfillGameChanger(id, category) }
+            (bundledIds - positives.keys).chunked(500).forEach { dao.backfillNonGameChangers(it) }
+        }
+        check(prefs.edit().putString("snapshot", snapshot).commit())
     }
 
     internal suspend fun loadSetForImport(setCode: String) {

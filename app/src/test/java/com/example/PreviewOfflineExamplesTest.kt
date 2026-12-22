@@ -37,6 +37,12 @@ class PreviewOfflineExamplesTest {
             catalog.installBundledCatalog()
             val initialCount = database.cardDao().getCardCount()
             assertEquals(37_001, initialCount)
+            val changers = database.cardDao().searchCards("", "All", "All", false, null, "", 100, gameChangerFilter = "all").first()
+            assertEquals(59, changers.size)
+            assertEquals(mapOf("disruption" to 17, "tutor" to 15, "advantage" to 11, "fastmana" to 12, "combo" to 4),
+                changers.groupingBy { it.gameChangerCategory }.eachCount())
+            assertEquals(true, changers.single { it.name == "Demonic Tutor" }.isGameChanger)
+            assertEquals(false, database.cardDao().findAllByExactNameIgnoreCase("Sol Ring").single().isGameChanger)
             assertTrue("all" in catalog.installed.first())
 
             catalog.installBundledCatalog()

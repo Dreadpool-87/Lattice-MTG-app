@@ -675,7 +675,7 @@ class Step2ImportAndMigrationTest {
 
         // Open via Room with MIGRATION_1_2
         val migratedDb = Room.databaseBuilder(context, LatticeDatabase::class.java, dbName)
-            .addMigrations(LatticeDatabase.MIGRATION_1_2, LatticeDatabase.MIGRATION_2_3)
+            .addMigrations(LatticeDatabase.MIGRATION_1_2, LatticeDatabase.MIGRATION_2_3, LatticeDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {
@@ -684,6 +684,8 @@ class Step2ImportAndMigrationTest {
             assertTrue(solRing!!.isBookmarked)
             assertEquals("1234-5678", solRing.scryfallId)
             assertEquals(CardMetadataStatus.VERIFIED, solRing.metadataStatus)
+            assertEquals(null, solRing.isGameChanger)
+            assertEquals(null, solRing.gameChangerCategory)
             assertTrue(migratedDb.vaultCollectionDao().observeCards().first().isEmpty())
             assertTrue(migratedDb.vaultCollectionDao().saveSnapshot("Binder", mapOf(solRing.id to 2), false, true))
             assertEquals(2, migratedDb.vaultCollectionDao().observeCards().first().single().entry.quantity)
