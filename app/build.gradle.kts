@@ -69,7 +69,7 @@ android {
 }
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
-  val previewCode = providers.gradleProperty("previewVersionCode").map(String::toInt).getOrElse(9)
+  val previewCode = providers.gradleProperty("previewVersionCode").map(String::toInt).getOrElse(10)
   variant.outputs.forEach { output -> output.versionCode.set(previewCode) }
 }
 

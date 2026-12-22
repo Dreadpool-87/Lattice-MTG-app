@@ -27,6 +27,9 @@ jobs:
           keytool -genkeypair -keystore debug.keystore -storepass android \
             -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
             -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
+      - name: Test Preview release preparation
+        if: startsWith(github.head_ref, 'preview/')
+        run: python3 -m unittest discover -s scripts -p 'test_*preview*.py'
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest
       - name: Lint Preview

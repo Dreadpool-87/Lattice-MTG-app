@@ -22,6 +22,7 @@ import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.example.data.repository.AppRelease
 import com.example.data.repository.AppUpdates
+import com.example.data.repository.AppUpdateChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -40,7 +41,8 @@ internal fun AppUpdateSettings() {
     var status by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    SettingsSectionCard(title = "App updates", icon = Icons.Filled.Refresh) {
+    val isPreview = AppUpdateChannel.forPackage(context.packageName) == AppUpdateChannel.PREVIEW
+    SettingsSectionCard(title = if (isPreview) "Preview updates" else "App updates", icon = Icons.Filled.Refresh) {
         Text("Installed version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         OutlinedButton(
@@ -54,7 +56,8 @@ internal fun AppUpdateSettings() {
                             status = "Checking for updates…"
                             release = AppUpdates.latest(context)
                             status = release?.let { "Version ${it.tag} is available." }
-                                ?: "No newer published update is available."
+                                ?: if (isPreview) "No newer published Preview update is available."
+                                else "No newer published update is available."
                         } else if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
                             status = "Allow installs from Lattice MTG, then return and tap Update again."
                             context.startActivity(
@@ -75,7 +78,9 @@ internal fun AppUpdateSettings() {
                         throw cancelled
                     } catch (error: Exception) {
                         release = null
-                        status = "Could not prepare the update. Check your connection and try again."
+                        status = if (isPreview && error is java.io.IOException) {
+                            error.message ?: "Could not prepare the Preview update."
+                        } else "Could not prepare the update. Check your connection and try again."
                     } finally {
                         busy = false
                     }
