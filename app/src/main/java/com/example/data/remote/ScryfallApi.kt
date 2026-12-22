@@ -159,7 +159,9 @@ data class ScryfallCardDto(
     val keywords: List<String>? = null,
     val legalities: Map<String, String>? = null,
     @Json(name = "image_uris") val imageUris: ScryfallImageUrisDto? = null,
-    @Json(name = "card_faces") val cardFaces: List<ScryfallCardFaceDto>? = null
+    @Json(name = "card_faces") val cardFaces: List<ScryfallCardFaceDto>? = null,
+    @Json(name = "game_changer") val isGameChanger: Boolean? = null,
+    @Json(name = "game_changer_category") val gameChangerCategory: String? = null
 ) {
     fun toCardEntity(rulings: List<CardRulingInfo> = emptyList()): CardEntity {
         val frontFace = cardFaces?.firstOrNull()
@@ -225,7 +227,9 @@ data class ScryfallCardDto(
             lang = (lang ?: "en").lowercase(),
             cardFacesJson = CardJsonCodec.encodeFaces(faceInfos),
             rulingsJson = CardJsonCodec.encodeRulings(rulings),
-            metadataStatus = CardMetadataStatus.VERIFIED
+            metadataStatus = CardMetadataStatus.VERIFIED,
+            isGameChanger = isGameChanger,
+            gameChangerCategory = gameChangerCategory?.trim()?.takeIf { isGameChanger == true && it.isNotEmpty() }
         )
     }
 

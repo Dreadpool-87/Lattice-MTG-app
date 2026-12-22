@@ -44,6 +44,8 @@ interface CardDao {
         AND (:maxCmc IS NULL OR cmc <= :maxCmc)
         AND (:commanderOnly = 0 OR (isCustom = 0 AND scryfallId != ''
             AND instr(',' || lower(replace(legalFormats, ' ', '')) || ',', ',commander,') > 0))
+        AND (:gameChangerFilter = '' OR (isGameChanger = 1 AND
+            (:gameChangerFilter = 'all' OR gameChangerCategory = :gameChangerFilter)))
         AND (:multiColorOnly = 0 OR (
             (instr(',' || replace(cards.colors, ' ', '') || ',', ',W,') > 0) +
             (instr(',' || replace(cards.colors, ' ', '') || ',', ',U,') > 0) +
@@ -74,7 +76,8 @@ interface CardDao {
         colors: String,
         limit: Int,
         multiColorOnly: Boolean = false,
-        commanderOnly: Boolean = false
+        commanderOnly: Boolean = false,
+        gameChangerFilter: String = ""
     ): Flow<List<CardEntity>>
 
     @Query("SELECT COUNT(*) FROM cards")
@@ -127,20 +130,49 @@ interface CardDao {
     @Update
     suspend fun updateCardInPlace(card: CardEntity)
 
+    @Query("SELECT * FROM cards WHERE oracleId = :oracleId AND metadataStatus = 'VERIFIED' AND isGameChanger IS NOT NULL LIMIT 1")
+    suspend fun knownGameChanger(oracleId: String): CardEntity?
+
+    @Query("UPDATE cards SET isGameChanger = :flag, gameChangerCategory = :category WHERE oracleId = :oracleId AND metadataStatus = 'VERIFIED'")
+    suspend fun updateGameChanger(oracleId: String, flag: Boolean, category: String?)
+
+    @Query("UPDATE cards SET isGameChanger = 1, gameChangerCategory = :category WHERE oracleId = :oracleId AND metadataStatus = 'VERIFIED' AND isGameChanger IS NULL")
+    suspend fun backfillGameChanger(oracleId: String, category: String)
+
+    @Query("UPDATE cards SET isGameChanger = 0, gameChangerCategory = NULL WHERE oracleId IN (:oracleIds) AND metadataStatus = 'VERIFIED' AND isGameChanger IS NULL")
+    suspend fun backfillNonGameChangers(oracleIds: List<String>)
+
+    suspend fun resolveGameChanger(card: CardEntity, existing: CardEntity?): CardEntity {
+        if (card.metadataStatus != CardMetadataStatus.VERIFIED) return card
+        val oracleId = card.oracleId.ifBlank { existing?.oracleId.orEmpty() }
+        val flag = card.isGameChanger
+        if (flag != null) {
+            val category = card.gameChangerCategory.takeIf { flag }
+            if (oracleId.isNotBlank()) updateGameChanger(oracleId, flag, category)
+            return card.copy(isGameChanger = flag, gameChangerCategory = category)
+        }
+        // Older packs and API records can omit these fields. Never erase known data.
+        val known = existing?.takeIf { it.oracleId == oracleId && it.isGameChanger != null }
+            ?: oracleId.takeIf { it.isNotBlank() }?.let { knownGameChanger(it) }
+        return card.copy(isGameChanger = known?.isGameChanger, gameChangerCategory = known?.gameChangerCategory)
+    }
+
     @Transaction
-    suspend fun upsertPreservingState(card: CardEntity): CardEntity {
+    suspend fun upsertPreservingState(incoming: CardEntity): CardEntity {
+        val card = incoming
         val existing = getCardById(card.id)
             ?: card.scryfallId.takeIf { it.isNotBlank() }?.let { findByScryfallId(it) }
             ?: if (card.metadataStatus == CardMetadataStatus.VERIFIED && card.scryfallId.isNotBlank()) {
                 findOfflinePlaceholderByName(card.name)
             } else null
 
+        val resolved = resolveGameChanger(card, existing)
         return if (existing == null) {
-            insertIgnore(card)
-            card
+            insertIgnore(resolved)
+            resolved
         } else {
             val isOfflineUpgrade = existing.metadataStatus == CardMetadataStatus.UNRESOLVED
-            val merged = card.copy(
+            val merged = resolved.copy(
                 id = existing.id,
                 isBookmarked = existing.isBookmarked,
                 isCustom = if (isOfflineUpgrade) card.isCustom else existing.isCustom,
@@ -165,12 +197,14 @@ interface CardDao {
     @Query("SELECT * FROM cards WHERE scryfallId = :id LIMIT 1")
     suspend fun findByCanonicalScryfallId(id: String): CardEntity?
 
+    @Transaction
     suspend fun storeCatalogPrinting(card: CardEntity) {
         val existing = getCardById(card.id) ?: findByCanonicalScryfallId(card.scryfallId)
+        val resolved = resolveGameChanger(card, existing)
         if (existing == null) {
-            insertIgnore(card)
+            insertIgnore(resolved)
         } else {
-            updateCardInPlace(card.copy(
+            updateCardInPlace(resolved.copy(
                 id = existing.id,
                 rarity = existing.rarity.takeUnless { it == "unknown" } ?: card.rarity,
                 isBookmarked = existing.isBookmarked,

@@ -50,5 +50,7 @@ data class CardEntity(
     val lang: String = "en",
     val cardFacesJson: String = "",
     val rulingsJson: String = "",
-    val metadataStatus: String = CardMetadataStatus.VERIFIED
+    val metadataStatus: String = CardMetadataStatus.VERIFIED,
+    val isGameChanger: Boolean? = null,
+    val gameChangerCategory: String? = null
 )

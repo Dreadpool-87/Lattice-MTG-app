@@ -232,6 +232,7 @@ object DeckAnalytics {
 
         // 1. Deck / Zone Size Check
         if (isCommander) {
+            notes.add(GameChangers.commanderNote(playable))
             if (playableCount == 100) {
                 notes.add(ValidationNote("Commander Zone Size (100/100)", "Exact 100 cards including Commander.", false))
             } else {
