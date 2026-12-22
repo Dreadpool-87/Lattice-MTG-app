@@ -117,12 +117,14 @@ class OfflineCatalogRepository(
         val prefs = context.getSharedPreferences("catalog_game_changers", Context.MODE_PRIVATE)
         val snapshot = "2026-12-22"
         if (prefs.getString("snapshot", null) == snapshot) return
-        val positives = context.assets.open("game-changers.tsv").bufferedReader().useLines { lines ->
-            lines.filter { it.isNotBlank() && !it.startsWith("#") }.associate { line ->
-                val (oracleId, category) = line.split('\t')
-                check(oracleId.matches(PRINTING_ID) && category.isNotBlank())
-                oracleId to category
-            }
+        val lines = context.assets.open("game-changers.tsv").bufferedReader().use { it.readLines() }
+        // The coverage proof is tied to these exact bundled bytes. If a later
+        // APK replaces the pack but not the list, leave missing statuses unknown.
+        if ("# bundled_sha256=${bundledMetadata.getProperty("sha256")}" !in lines) return
+        val positives = lines.filter { it.isNotBlank() && !it.startsWith("#") }.associate { line ->
+            val (oracleId, category) = line.split('\t')
+            check(oracleId.matches(PRINTING_ID) && category.isNotBlank())
+            oracleId to category
         }
         val bundledIds = HashSet<String>()
         context.assets.open("offline-catalog/all.pack").use { file ->
