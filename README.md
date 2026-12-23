@@ -53,6 +53,14 @@ In **Settings → App updates**, check for a new version and select **Update** w
 
 For each stable GitHub release, attach the signed APK as `lattice-android.apk` and an `android-update.json` file containing `tag` (the exact GitHub release tag), `versionCode` (the integer in the APK), and `sha256` (the lowercase SHA-256 digest of the signed APK). Attach both assets before publishing. Raise the APK version code for each release and use the same application ID and signing key as the installed APK. Android verifies the signature when installing over the existing app.
 
+### Separate Preview update channel
+
+Existing Preview Build 12 installations use this exact package and the original Preview 9 signing key. Build 13 and later retain that identity. The Preview package (`com.aistudio.latticemtg.k7m2px.test.preview`) uses **Settings → Preview updates**. It reads `preview-update.json` only from the fixed prerelease `android-preview-channel` and downloads `lattice-android-preview.apk` only from `android-preview-v<VERSION_CODE>`. The index includes `channel: "preview"`, the exact Preview `packageName`, `tag`, `versionCode` and `sha256`. The app checks that the version is newer, the APK checksums and package match, and the downloaded signing certificates exactly match the installed Preview. Android still requires the user's installation confirmation.
+
+Preview publication is deliberately separate from the stable releases. The **Publish signed Android Preview** workflow runs only when a maintainer explicitly promotes a tested Preview commit to `preview/publish`. Configure the original Preview debug keystore (alias `androiddebugkey`, existing debug credentials) as the repository Actions secret `PREVIEW_KEYSTORE_BASE64` using GitHub's secure secret interface; do not commit it or share it in chat. The workflow verifies the existing Preview certificate fingerprint, unit tests, lint, exact package, version and APK checksum before creating only prereleases marked not latest. It uploads the versioned APK before updating the index, and refuses older versions or replacing a version with different APK bytes. Increase the Preview-only version code for each publication. Ordinary Preview PR builds use a temporary key and are not update-compatible release assets.
+
+**No new signing key can update an existing installation signed by the old key.** Until that original Preview keystore is available and the first compatible APK with the updater is installed, do not distribute an update or remove the user's existing Preview merely to bypass signature checks.
+
 ## Android backup
 
 Android backup is enabled and may include local decks, saved collections and

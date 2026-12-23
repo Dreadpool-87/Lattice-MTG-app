@@ -1,0 +1,70 @@
+name: Publish signed Android Preview
+
+# A maintainer must explicitly promote a tested Preview commit to this separate ref.
+# Normal development PRs and pushes to main can never trigger publication here.
+on:
+  push:
+    branches: [preview/publish]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-android-preview
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Dreadpool-87/Lattice-MTG-app' && github.ref == 'refs/heads/preview/publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36.1 build-tools;36.0.0'
+      - name: Test release preparation
+        run: python3 -m unittest discover -s scripts -p 'test_*preview*.py'
+      - name: Isolated test signing key
+        run: |
+          keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey \
+            -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
+      - name: Verify unit tests and lint
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug
+      - name: Load existing Preview signing key (never the official key)
+        env:
+          PREVIEW_KEYSTORE_BASE64: ${{ secrets.PREVIEW_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$PREVIEW_KEYSTORE_BASE64" ]]; then
+            echo "::error::Existing Preview signing key is not configured. Nothing was published."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$PREVIEW_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          test -s debug.keystore
+      - name: Build signed Preview
+        run: ./gradlew :app:assembleDebug
+      - name: Check APK package, version, checksum and original signing certificate
+        run: |
+          mkdir -p preview-release
+          cp app/build/outputs/apk/debug/app-debug.apk preview-release/lattice-android-preview.apk
+          python3 scripts/preview_release.py preview-release/lattice-android-preview.apk \
+            --aapt2 "$ANDROID_HOME/build-tools/36.0.0/aapt2" \
+            --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner" \
+            --output preview-release/preview-update.json
+      - name: Publish Preview-only releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish_preview.sh preview-release/lattice-android-preview.apk preview-release/preview-update.json
+      - name: Remove signing file
+        if: always()
+        run: rm -f debug.keystore
