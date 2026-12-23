@@ -27,9 +27,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Hoisted above the analytics tab so a deck edit does not discard the baseline. */
+internal class DeckIntelligenceTrialState {
+    var report by mutableStateOf<CardIntelligence.TrialReport?>(null)
+    var previous by mutableStateOf<CardIntelligence.TrialReport?>(null)
+    var reportDeck by mutableStateOf<DeckWithEntries?>(null)
+}
+
 @Composable
 internal fun DeckIntelligencePanel(
-    deck: DeckWithEntries, viewModel: DeckDetailViewModel, onInspect: (CardEntity) -> Unit
+    deck: DeckWithEntries, viewModel: DeckDetailViewModel, trials: DeckIntelligenceTrialState, onInspect: (CardEntity) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val targets = remember(deck) { deck.mainboardEntries.map { it.card }.distinctBy { it.oracleId.ifBlank { it.id } }.sortedBy { it.name } }
@@ -40,9 +47,6 @@ internal fun DeckIntelligencePanel(
     var ownedOnly by remember { mutableStateOf(false) }
     var suggestions by remember(deck, target, role, maxMana, ownedOnly) { mutableStateOf<List<CardIntelligence.Suggestion>?>(null) }
     var combos by remember(deck) { mutableStateOf<List<CardIntelligence.ComboMatch>?>(null) }
-    var report by remember(deck.deck.id) { mutableStateOf<CardIntelligence.TrialReport?>(null) }
-    var previous by remember(deck.deck.id) { mutableStateOf<CardIntelligence.TrialReport?>(null) }
-    var reportDeck by remember(deck.deck.id) { mutableStateOf<DeckWithEntries?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -112,18 +116,18 @@ internal fun DeckIntelligencePanel(
                     val next = withContext(Dispatchers.Default) { CardIntelligence.sampleDraws(deck) }
                     if (next == null) message = "Use a resolved mainboard with 10–1,000 cards."
                     else {
-                        if (reportDeck != deck) previous = report
-                        report = next
-                        reportDeck = deck
+                        if (trials.reportDeck != deck) trials.previous = trials.report
+                        trials.report = next
+                        trials.reportDeck = deck
                     }
                 }
             }, enabled = !busy) { Text("Run 1,000 draws") }
-            report?.let { result ->
-                if (reportDeck != deck) Text("Deck changed. Run again to compare.")
-                TrialRow("2–4 lands in opening hand", result.openingTwoToFour, result.trials, previous?.openingTwoToFour)
-                TrialRow("3+ lands by turn 3 (play)", result.turn3Play, result.trials, previous?.turn3Play)
-                TrialRow("3+ lands by turn 3 (draw)", result.turn3Draw, result.trials, previous?.turn3Draw)
-                TrialRow("Ramp candidate in opening hand", result.openingRamp, result.trials, previous?.openingRamp)
+            trials.report?.let { result ->
+                if (trials.reportDeck != deck) Text("Deck changed. Run again to compare.")
+                TrialRow("2–4 lands in opening hand", result.openingTwoToFour, result.trials, trials.previous?.openingTwoToFour)
+                TrialRow("3+ lands by turn 3 (play)", result.turn3Play, result.trials, trials.previous?.turn3Play)
+                TrialRow("3+ lands by turn 3 (draw)", result.turn3Draw, result.trials, trials.previous?.turn3Draw)
+                TrialRow("Ramp candidate in opening hand", result.openingRamp, result.trials, trials.previous?.openingRamp)
             }
             if (busy) Text("Analyzing…")
             message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
