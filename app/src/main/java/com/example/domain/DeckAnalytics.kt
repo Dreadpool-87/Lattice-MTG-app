@@ -116,7 +116,7 @@ object DeckAnalytics {
             }
 
             // Synergy tags
-            card.synergyTags.split(",")
+            CardIntelligence.tags(card)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && it != "Land" && it != "Imported" }
                 .forEach { tag ->

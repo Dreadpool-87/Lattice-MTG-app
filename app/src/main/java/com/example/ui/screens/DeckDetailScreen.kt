@@ -259,6 +259,10 @@ fun DeckDetailScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         item {
+                            DeckIntelligencePanel(deckWithEntries, viewModel,
+                                onInspect = { card -> inspectedCard = listOf(card) to card })
+                        }
+                        item {
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                                 shape = RoundedCornerShape(16.dp),

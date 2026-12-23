@@ -7,6 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.CardEntity
 import com.example.data.local.DeckWithEntries
 import com.example.data.local.DeckZones
+import com.example.data.local.VaultCollectionDao
+import com.example.domain.CardIntelligence
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import com.example.data.repository.CardRepository
 import com.example.data.repository.DeckRepository
 import com.example.domain.DeckAnalytics
@@ -80,7 +85,8 @@ data class DeckDetailUiState(
 class DeckDetailViewModel(
     private val deckId: Long,
     private val deckRepository: DeckRepository,
-    cardRepository: CardRepository
+    private val cardRepository: CardRepository,
+    private val collectionDao: VaultCollectionDao? = null
 ) : ViewModel() {
 
     private var nextInstanceId = 1L
@@ -135,6 +141,29 @@ class DeckDetailViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = DeckDetailUiState()
     )
+
+    internal suspend fun findAlternatives(
+        deck: DeckWithEntries, target: CardEntity, ownedOnly: Boolean,
+        role: CardIntelligence.Role?, maxMana: Double?
+    ): List<CardIntelligence.Suggestion> {
+        val catalog = cardRepository.allCards.first()
+        val collection = collectionDao?.observeCards()?.first().orEmpty()
+        return withContext(Dispatchers.Default) {
+            // Different saved lists may overlap. Report the maximum in any one list.
+            val owned = collection.groupBy { CardIntelligence.identity(it.card) }.mapValues { (_, rows) ->
+                rows.groupBy { it.entry.listName }.values.maxOf { list -> list.sumOf { it.entry.quantity } }
+            }
+            CardIntelligence.alternatives(deck, target, catalog, owned, ownedOnly, role, maxMana)
+        }
+    }
+
+    internal suspend fun findCombos(deck: DeckWithEntries): List<CardIntelligence.ComboMatch> {
+        val owned = collectionDao?.observeCards()?.first().orEmpty()
+        return withContext(Dispatchers.Default) {
+            CardIntelligence.comboMatches(deck, owned.filter { it.card.oracleId.isNotBlank() }
+                .map { it.card.name }.toSet())
+        }
+    }
 
     fun setActiveZone(zone: String) {
         activeZone.value = zone
@@ -477,11 +506,12 @@ class DeckDetailViewModel(
     class Factory(
         private val deckId: Long,
         private val deckRepository: DeckRepository,
-        private val cardRepository: CardRepository
+        private val cardRepository: CardRepository,
+        private val collectionDao: VaultCollectionDao? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return DeckDetailViewModel(deckId, deckRepository, cardRepository) as T
+            return DeckDetailViewModel(deckId, deckRepository, cardRepository, collectionDao) as T
         }
     }
 }
