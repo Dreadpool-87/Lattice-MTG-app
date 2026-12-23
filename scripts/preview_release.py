@@ -6,8 +6,8 @@ from pathlib import Path
 import re
 import subprocess
 
-PREVIEW_PACKAGE = "com.aistudio.latticemtg.k7m2px.preview"
-PREVIEW_SIGNER = "68804f8ff2ef2fa0799c6a1a8acac7f30b96c660a2906d16e28d3e4081e71122"
+PREVIEW_PACKAGE = "com.aistudio.latticemtg.k7m2px.test.preview"
+PREVIEW_SIGNER = "689dba5d8faaee5430300bd9af7a752d8a5690d9b589a31d518e766a00463361"
 MAX_APK_BYTES = 128 * 1024 * 1024
 
 
@@ -19,7 +19,7 @@ def apk_metadata(badging: str, signing: str) -> tuple[int, str]:
     if not match or match[1] != PREVIEW_PACKAGE or not match[3].endswith("-preview"):
         raise ValueError("APK is not Lattice MTG Preview")
     code = int(match[2])
-    if not 10 <= code <= 2_100_000_000:
+    if not 13 <= code <= 2_100_000_000:
         raise ValueError("Invalid Preview version code")
     signers = re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+)\s*$",
                          signing, re.MULTILINE)
@@ -29,7 +29,7 @@ def apk_metadata(badging: str, signing: str) -> tuple[int, str]:
 
 
 def manifest(code: int, digest: str) -> dict:
-    if type(code) is not int or not 10 <= code <= 2_100_000_000:
+    if type(code) is not int or not 13 <= code <= 2_100_000_000:
         raise ValueError("Invalid Preview version code")
     if not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValueError("Invalid APK checksum")

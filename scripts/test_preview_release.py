@@ -5,20 +5,21 @@ from preview_release import PREVIEW_PACKAGE, PREVIEW_SIGNER, apk_metadata, manif
 
 class PreviewReleaseTests(unittest.TestCase):
     def setUp(self):
-        self.badging = f"package: name='{PREVIEW_PACKAGE}' versionCode='10' versionName='1.6-preview'"
+        self.badging = f"package: name='{PREVIEW_PACKAGE}' versionCode='13' versionName='1.6-preview'"
         self.signing = f"Signer #1 certificate SHA-256 digest: {PREVIEW_SIGNER}"
 
     def test_correct_preview(self):
-        self.assertEqual(apk_metadata(self.badging, self.signing), (10, "1.6-preview"))
-        index = manifest(10, "a" * 64)
+        self.assertEqual(apk_metadata(self.badging, self.signing), (13, "1.6-preview"))
+        index = manifest(13, "a" * 64)
         self.assertEqual(index, validate_index(index))
-        self.assertEqual(index["tag"], "android-preview-v10")
+        self.assertEqual(index["tag"], "android-preview-v13")
 
     def test_refuses_stable_or_wrong_version(self):
         for badging in (
-            self.badging.replace(".preview'", "'"),
+            self.badging.replace(".test.preview'", "'"),
+            self.badging.replace(".test.preview'", ".preview'"),
             self.badging.replace("1.6-preview", "1.6"),
-            self.badging.replace("versionCode='10'", "versionCode='7'"),
+            self.badging.replace("versionCode='13'", "versionCode='12'"),
         ):
             with self.assertRaises(ValueError):
                 apk_metadata(badging, self.signing)
@@ -31,10 +32,10 @@ class PreviewReleaseTests(unittest.TestCase):
 
     def test_refuses_invalid_or_cross_channel_index(self):
         for changes in ({"tag": "android-v1.6"}, {"channel": "stable"},
-                        {"packageName": "some.other.app"}, {"versionCode": 11},
+                        {"packageName": "some.other.app"}, {"versionCode": 14},
                         {"sha256": "bad"}):
             with self.assertRaises(ValueError):
-                validate_index(manifest(10, "a" * 64) | changes)
+                validate_index(manifest(13, "a" * 64) | changes)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ class AppUpdateChannelTest {
     private val stable = AppUpdateChannel.STABLE
     private val preview = AppUpdateChannel.PREVIEW
     private val hash = "a".repeat(64)
-    private val update = AppRelease("android-preview-v11", 11, hash)
+    private val update = AppRelease("android-preview-v13", 13, hash)
     private val signer = setOf("b".repeat(64))
 
     private fun manifest(
@@ -31,11 +31,12 @@ class AppUpdateChannelTest {
     @Test
     fun channelsUseDistinctFixedReleaseLocations() {
         assertEquals(stable, AppUpdateChannel.forPackage(stable.packageName))
-        assertEquals(preview, AppUpdateChannel.forPackage(preview.packageName))
+        assertEquals(preview, AppUpdateChannel.forPackage("com.aistudio.latticemtg.k7m2px.test.preview"))
+        assertNull(AppUpdateChannel.forPackage("com.aistudio.latticemtg.k7m2px.preview"))
         assertNull(AppUpdateChannel.forPackage(stable.packageName + ".other"))
         assertTrue(stable.manifestUrl.endsWith("/latest/download/android-update.json"))
         assertTrue(preview.manifestUrl.endsWith("/download/android-preview-channel/preview-update.json"))
-        assertTrue(preview.downloadUrl(update).endsWith("/android-preview-v11/lattice-android-preview.apk"))
+        assertTrue(preview.downloadUrl(update).endsWith("/android-preview-v13/lattice-android-preview.apk"))
         val official = stable.parseManifest(JSONObject().put("tag", "android-v1.6").put("versionCode", 7).put("sha256", hash))
         assertTrue(stable.downloadUrl(official).endsWith("/android-v1.6/lattice-android.apk"))
         assertThrows(IllegalArgumentException::class.java) { preview.downloadUrl(official) }
@@ -48,45 +49,45 @@ class AppUpdateChannelTest {
         assertThrows(IOException::class.java) { preview.parseManifest(manifest(channel = "stable")) }
         assertThrows(IOException::class.java) { preview.parseManifest(manifest(packageName = stable.packageName)) }
         assertThrows(IllegalArgumentException::class.java) { preview.parseManifest(manifest(tag = "android-v1.6")) }
-        assertThrows(IllegalArgumentException::class.java) { preview.parseManifest(manifest(code = 12)) }
+        assertThrows(IllegalArgumentException::class.java) { preview.parseManifest(manifest(code = 14)) }
         assertThrows(IllegalArgumentException::class.java) {
             preview.parseManifest(manifest().put("sha256", "invalid"))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            preview.parseManifest(manifest(tag = "../android-preview-v11"))
+            preview.parseManifest(manifest(tag = "../android-preview-v13"))
         }
     }
 
     @Test
     fun previewNeverOffersSameOrOlderVersion() {
-        assertEquals(update, preview.newerRelease(update, 10))
-        assertNull(preview.newerRelease(update, 11))
-        assertNull(preview.newerRelease(update, 12))
+        assertEquals(update, preview.newerRelease(update, 12))
+        assertNull(preview.newerRelease(update, 13))
+        assertNull(preview.newerRelease(update, 14))
     }
 
     @Test
     fun previewOnlyAcceptsNewerMatchingPackageVersionAndSigners() {
-        preview.verifyCandidate(update, 10, preview.packageName, 11L, signer, signer)
+        preview.verifyCandidate(update, 12, preview.packageName, 13L, signer, signer)
         assertThrows(IOException::class.java) {
-            preview.verifyCandidate(update, 11, preview.packageName, 11L, signer, signer)
+            preview.verifyCandidate(update, 13, preview.packageName, 13L, signer, signer)
         }
         assertThrows(IOException::class.java) {
-            preview.verifyCandidate(update, 10, stable.packageName, 11L, signer, signer)
+            preview.verifyCandidate(update, 12, stable.packageName, 13L, signer, signer)
         }
         assertThrows(IOException::class.java) {
-            preview.verifyCandidate(update, 10, preview.packageName, 12L, signer, signer)
+            preview.verifyCandidate(update, 12, preview.packageName, 14L, signer, signer)
         }
         assertThrows(IOException::class.java) {
-            preview.verifyCandidate(update, 10, null, null, signer, signer)
+            preview.verifyCandidate(update, 12, null, null, signer, signer)
         }
         assertThrows(IOException::class.java) {
-            preview.verifyCandidate(update, 10, preview.packageName, 11L, signer, setOf("c".repeat(64)))
+            preview.verifyCandidate(update, 12, preview.packageName, 13L, signer, setOf("c".repeat(64)))
         }
         assertThrows(IOException::class.java) {
-            preview.verifyCandidate(update, 10, preview.packageName, 11L, signer, signer + "c".repeat(64))
+            preview.verifyCandidate(update, 12, preview.packageName, 13L, signer, signer + "c".repeat(64))
         }
         assertThrows(IOException::class.java) {
-            preview.verifyCandidate(update, 10, preview.packageName, 11L)
+            preview.verifyCandidate(update, 12, preview.packageName, 13L)
         }
     }
 }

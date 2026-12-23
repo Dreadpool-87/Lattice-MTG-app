@@ -46,7 +46,7 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      applicationIdSuffix = providers.gradleProperty("previewApplicationIdSuffix").getOrElse(".preview")
+      applicationIdSuffix = providers.gradleProperty("previewApplicationIdSuffix").getOrElse(".test.preview")
       versionNameSuffix = "-preview"
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -69,7 +69,7 @@ android {
 }
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
-  val previewCode = providers.gradleProperty("previewVersionCode").map(String::toInt).getOrElse(10)
+  val previewCode = providers.gradleProperty("previewVersionCode").map(String::toInt).getOrElse(13)
   variant.outputs.forEach { output -> output.versionCode.set(previewCode) }
 }
 

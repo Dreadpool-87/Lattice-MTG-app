@@ -38,3 +38,11 @@ jobs:
       - name: Build Preview for CI verification
         if: startsWith(github.head_ref, 'preview/')
         run: ./gradlew :app:assembleDebug
+      - name: Retain tested Preview APK for local signing
+        if: startsWith(github.head_ref, 'preview/')
+        uses: actions/upload-artifact@v6
+        with:
+          name: preview-ci-apk-not-for-installation
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7

@@ -74,27 +74,27 @@ class PreviewPublisherTests(unittest.TestCase):
         )
 
     def test_publishes_separate_prereleases_monotonically_and_is_idempotent(self):
-        first = self.run_publish(10)
+        first = self.run_publish(13)
         self.assertEqual(first.returncode, 0, first.stderr)
         state = json.loads(self.state.read_text())
-        self.assertEqual(set(state), {"android-preview-channel", "android-preview-v10"})
+        self.assertEqual(set(state), {"android-preview-channel", "android-preview-v13"})
         self.assertTrue(all(release["prerelease"] for release in state.values()))
-        self.assertEqual(self.run_publish(10).returncode, 0)
-        self.assertNotEqual(self.run_publish(10, b"changed apk").returncode, 0)
-        self.assertEqual(self.run_publish(11).returncode, 0)
-        self.assertNotEqual(self.run_publish(10).returncode, 0)
+        self.assertEqual(self.run_publish(13).returncode, 0)
+        self.assertNotEqual(self.run_publish(13, b"changed apk").returncode, 0)
+        self.assertEqual(self.run_publish(14).returncode, 0)
+        self.assertNotEqual(self.run_publish(13).returncode, 0)
         state = json.loads(self.state.read_text())
         current = json.loads(bytes.fromhex(state["android-preview-channel"]["assets"]["preview-update.json"]))
-        self.assertEqual(current["versionCode"], 11)
+        self.assertEqual(current["versionCode"], 14)
 
     def test_refuses_any_other_branch(self):
-        result = self.run_publish(10, branch="refs/heads/main")
+        result = self.run_publish(13, branch="refs/heads/main")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(json.loads(self.state.read_text()), {})
 
     def test_refuses_non_prerelease_channel(self):
         self.state.write_text(json.dumps({"android-preview-channel": {"prerelease": False, "assets": {}}}))
-        result = self.run_publish(10)
+        result = self.run_publish(13)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(set(json.loads(self.state.read_text())), {"android-preview-channel"})
 

@@ -26,7 +26,7 @@ internal enum class AppUpdateChannel(
     val apkName: String
 ) {
     STABLE("com.aistudio.latticemtg.k7m2px", "$RELEASES/latest/download/android-update.json", "lattice-android.apk"),
-    PREVIEW("com.aistudio.latticemtg.k7m2px.preview", "$RELEASES/download/android-preview-channel/preview-update.json", "lattice-android-preview.apk");
+    PREVIEW("com.aistudio.latticemtg.k7m2px.test.preview", "$RELEASES/download/android-preview-channel/preview-update.json", "lattice-android-preview.apk");
 
     fun parseManifest(json: JSONObject): AppRelease {
         if (this == PREVIEW && (json.optString("channel") != "preview" ||
