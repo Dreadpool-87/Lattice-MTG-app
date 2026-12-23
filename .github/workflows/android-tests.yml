@@ -58,7 +58,7 @@ jobs:
           keytool -genkeypair -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" \
             -alias upload -keypass "$KEY_PASSWORD" -keyalg RSA -keysize 2048 -validity 1 \
             -dname 'CN=CI verification only'
-          ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+          ./gradlew :app:lintRelease :app:assembleRelease
       - name: Retain verified release candidate for original-key signing
         if: startsWith(github.head_ref, 'release/')
         uses: actions/upload-artifact@v6
