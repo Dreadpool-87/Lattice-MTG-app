@@ -61,6 +61,15 @@ Preview publication is deliberately separate from the stable releases. The **Pub
 
 **No new signing key can update an existing installation signed by the old key.** Until that original Preview keystore is available and the first compatible APK with the updater is installed, do not distribute an update or remove the user's existing Preview merely to bypass signature checks.
 
+### Release isolation
+
+The official app uses the known-working v1.6 updater implementation in
+`app/src/release`. Preview uses its own implementation in `app/src/debug`.
+CI checks the official updater fingerprints and builds the release variant
+on release-candidate PRs with a disposable verification key. That CI APK must
+not be installed or distributed. Only publish an APK signed with the original
+official certificate and verified against the current stable release.
+
 ## Android backup
 
 Android backup is enabled and may include local decks, saved collections and

@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
-import com.example.data.repository.AppUpdateChannel
 import com.example.ui.theme.ThemeBrightnessMode
 import com.example.ui.theme.WubrgTheme
 import com.example.ui.viewmodel.SettingsViewModel
@@ -123,7 +122,11 @@ fun SettingsScreen(
                     .widthIn(max = 960.dp)
                     .fillMaxSize()
             ) {
-                if (AppUpdateChannel.forPackage(BuildConfig.APPLICATION_ID) != null) {
+                if (if (BuildConfig.DEBUG) {
+                        BuildConfig.APPLICATION_ID == "com.aistudio.latticemtg.k7m2px.test.preview"
+                    } else {
+                        !BuildConfig.APPLICATION_ID.endsWith(".preview")
+                    }) {
                     item { AppUpdateSettings() }
                 }
                 if (previewSettings != null) {
