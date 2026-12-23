@@ -51,6 +51,7 @@ data class VaultUiState(
     val selectedColors: Set<String> = emptySet(),
     val multiColorOnly: Boolean = false,
     val commanderOnly: Boolean = false,
+    val gameChangerFilter: String = "",
     val selectedType: String = "All",
     val selectedRarity: String = "All",
     val bookmarkedOnly: Boolean = false,
@@ -80,7 +81,8 @@ private data class CatalogFilters(
     val colors: Set<String>,
     val type: String,
     val rarity: String,
-    val maxCmc: Int?
+    val maxCmc: Int?,
+    val gameChangerFilter: String
 )
 
 private data class CatalogResults(val cards: List<CardEntity>, val hasMore: Boolean)
@@ -101,6 +103,7 @@ class VaultViewModel(
     private val query = MutableStateFlow("")
     private val multiColorOnly = MutableStateFlow(false)
     private val commanderOnly = MutableStateFlow(false)
+    private val gameChangerFilter = MutableStateFlow("")
     private val selectedColors = MutableStateFlow<Set<String>>(emptySet())
     private val selectedType = MutableStateFlow("All")
     private val selectedRarity = MutableStateFlow("All")
@@ -120,9 +123,10 @@ class VaultViewModel(
     private val catalogOpen = MutableStateFlow(false)
     private val catalogLimit = MutableStateFlow(CATALOG_PAGE_SIZE)
     private val catalogFilters = combine(
-        query.debounce(180), selectedColors, selectedType, selectedRarity, maxCmcFilter,
-        ::CatalogFilters
-    )
+        combine(query.debounce(180), selectedColors, selectedType, selectedRarity, maxCmcFilter) { q, colors, type, rarity, cmc ->
+            CatalogFilters(q, colors, type, rarity, cmc, "")
+        }, gameChangerFilter
+    ) { filters, gameChanger -> filters.copy(gameChangerFilter = gameChanger) }
 
     private val searchedCardsFlow = catalogOpen.flatMapLatest { open ->
         if (!open) return@flatMapLatest flowOf(CatalogResults(emptyList(), false))
@@ -130,7 +134,7 @@ class VaultViewModel(
             .flatMapLatest { (filters, bookmarked, limit, multi, commander) ->
                 cardRepository.searchLocalCards(
                     filters.query, filters.type, filters.rarity, bookmarked, filters.maxCmc,
-                    filters.colors, limit + 1, multi, commander
+                    filters.colors, limit + 1, multi, commander, filters.gameChangerFilter
                 ).map { CatalogResults(it.take(limit), it.size > limit) }
             }
     }
@@ -164,7 +168,8 @@ class VaultViewModel(
         preferencesRepository.showCardArt,
         statusBanner,
         multiColorOnly,
-        commanderOnly
+        commanderOnly,
+        gameChangerFilter
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val catalog = values[0] as CatalogResults
@@ -193,6 +198,7 @@ class VaultViewModel(
             selectedColors = colors,
             multiColorOnly = values[16] as Boolean,
             commanderOnly = values[17] as Boolean,
+            gameChangerFilter = values[18] as String,
             selectedType = type,
             selectedRarity = rarity,
             bookmarkedOnly = bookmarked,
@@ -236,6 +242,11 @@ class VaultViewModel(
         commanderOnly.value = !commanderOnly.value
     }
 
+    fun setGameChangerFilter(filter: String) {
+        catalogLimit.value = CATALOG_PAGE_SIZE
+        gameChangerFilter.value = filter
+    }
+
     fun setTypeFilter(type: String) {
         catalogLimit.value = CATALOG_PAGE_SIZE
         selectedType.value = type
@@ -262,6 +273,7 @@ class VaultViewModel(
         selectedColors.value = emptySet()
         multiColorOnly.value = false
         commanderOnly.value = false
+        gameChangerFilter.value = ""
         selectedType.value = "All"
         selectedRarity.value = "All"
         bookmarkedOnly.value = false

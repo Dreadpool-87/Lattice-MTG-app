@@ -159,7 +159,9 @@ data class ScryfallCardDto(
     val keywords: List<String>? = null,
     val legalities: Map<String, String>? = null,
     @Json(name = "image_uris") val imageUris: ScryfallImageUrisDto? = null,
-    @Json(name = "card_faces") val cardFaces: List<ScryfallCardFaceDto>? = null
+    @Json(name = "card_faces") val cardFaces: List<ScryfallCardFaceDto>? = null,
+    @Json(name = "game_changer") val isGameChanger: Boolean? = null,
+    @Json(name = "game_changer_category") val gameChangerCategory: String? = null
 ) {
     fun toCardEntity(rulings: List<CardRulingInfo> = emptyList()): CardEntity {
         val frontFace = cardFaces?.firstOrNull()
@@ -206,7 +208,7 @@ data class ScryfallCardDto(
             oracleText = resolvedOracle,
             colors = colors.orEmpty().joinToString(","),
             colorIdentity = colorIdentity.orEmpty().joinToString(","),
-            rarity = rarity ?: "common",
+            rarity = rarity ?: "unknown",
             setCode = (set ?: "").uppercase(),
             setName = setName ?: "",
             power = power ?: frontFace?.power,
@@ -225,25 +227,12 @@ data class ScryfallCardDto(
             lang = (lang ?: "en").lowercase(),
             cardFacesJson = CardJsonCodec.encodeFaces(faceInfos),
             rulingsJson = CardJsonCodec.encodeRulings(rulings),
-            metadataStatus = CardMetadataStatus.VERIFIED
+            metadataStatus = CardMetadataStatus.VERIFIED,
+            isGameChanger = isGameChanger,
+            gameChangerCategory = gameChangerCategory?.trim()?.takeIf { isGameChanger == true && it.isNotEmpty() }
         )
     }
 
-    private fun inferSynergyTags(type: String, oracle: String, kw: List<String>): List<String> {
-        val tags = mutableListOf<String>()
-        val lowerOracle = oracle.lowercase()
-        val lowerType = type.lowercase()
-        if ("artifact" in lowerType || "artifact" in lowerOracle) tags.add("Artifact")
-        if ("land" in lowerType) tags.add("Land")
-        if ("draw" in lowerOracle && "card" in lowerOracle) tags.add("Card Draw")
-        if ("add {" in lowerOracle || "search your library for a" in lowerOracle && "land" in lowerOracle || "treasure" in lowerOracle) tags.add("Ramp")
-        if ("destroy target" in lowerOracle || "exile target" in lowerOracle || "damage to any target" in lowerOracle) tags.add("Removal")
-        if ("counter target" in lowerOracle) tags.add("Countermagic")
-        if ("create a" in lowerOracle && "token" in lowerOracle) tags.add("Tokens")
-        if ("graveyard" in lowerOracle || "delve" in kw.map { it.lowercase() }) tags.add("Graveyard")
-        if ("search your library" in lowerOracle && "land" !in lowerOracle) tags.add("Tutor")
-        if ("indestructible" in lowerOracle || "hexproof" in lowerOracle || "protection" in lowerOracle) tags.add("Protection")
-        if ("instant" in lowerType || "sorcery" in lowerType) tags.add("Spellslinger")
-        return tags.distinct()
-    }
+    private fun inferSynergyTags(type: String, oracle: String, kw: List<String>): List<String> =
+        com.example.domain.CardIntelligence.tags(type, oracle, kw)
 }

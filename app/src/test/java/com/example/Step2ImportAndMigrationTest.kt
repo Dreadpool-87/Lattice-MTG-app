@@ -552,7 +552,7 @@ class Step2ImportAndMigrationTest {
     }
 
     @Test
-    fun `database migration 1 to 2 preserves cards bookmarks decks and marks offline stubs unresolved`() = runTest {
+    fun `database migrations through version 4 preserve existing cards decks bookmarks and collections`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dbName = "migration_v1_v2_test.db"
         val dbFile = context.getDatabasePath(dbName)
@@ -673,9 +673,25 @@ class Step2ImportAndMigrationTest {
         )
         rawDb.close()
 
-        // Open via Room with MIGRATION_1_2
+        // Upgrade the fixture to v3 first and create a collection that must
+        // survive the new v3→v4 migration, not merely a newly created table.
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(3) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = error("Expected v1 fixture")
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        check(oldVersion == 1 && newVersion == 3)
+                        LatticeDatabase.MIGRATION_1_2.migrate(db)
+                        LatticeDatabase.MIGRATION_2_3.migrate(db)
+                    }
+                }).build()
+        )
+        helper.writableDatabase.execSQL("INSERT INTO vault_collection_entries (listName, cardId, quantity) VALUES ('Existing binder', 'sf-1234-5678', 3)")
+        helper.close()
+
+        // Open the existing v3 database via Room.
         val migratedDb = Room.databaseBuilder(context, LatticeDatabase::class.java, dbName)
-            .addMigrations(LatticeDatabase.MIGRATION_1_2, LatticeDatabase.MIGRATION_2_3)
+            .addMigrations(LatticeDatabase.MIGRATION_1_2, LatticeDatabase.MIGRATION_2_3, LatticeDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {
@@ -684,9 +700,13 @@ class Step2ImportAndMigrationTest {
             assertTrue(solRing!!.isBookmarked)
             assertEquals("1234-5678", solRing.scryfallId)
             assertEquals(CardMetadataStatus.VERIFIED, solRing.metadataStatus)
-            assertTrue(migratedDb.vaultCollectionDao().observeCards().first().isEmpty())
+            assertEquals(null, solRing.isGameChanger)
+            assertEquals(null, solRing.gameChangerCategory)
+            val existingCollection = migratedDb.vaultCollectionDao().observeCards().first().single()
+            assertEquals("Existing binder", existingCollection.entry.listName)
+            assertEquals(3, existingCollection.entry.quantity)
             assertTrue(migratedDb.vaultCollectionDao().saveSnapshot("Binder", mapOf(solRing.id to 2), false, true))
-            assertEquals(2, migratedDb.vaultCollectionDao().observeCards().first().single().entry.quantity)
+            assertEquals(2, migratedDb.vaultCollectionDao().observeCards().first().first { it.entry.listName == "Binder" }.entry.quantity)
 
             val offlineStub = migratedDb.cardDao().getCardById("offline-mystery-card")
             assertNotNull(offlineStub)

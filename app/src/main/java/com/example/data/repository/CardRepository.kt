@@ -41,9 +41,10 @@ class CardRepository(
         colors: Set<String>,
         limit: Int,
         multiColorOnly: Boolean = false,
-        commanderOnly: Boolean = false
+        commanderOnly: Boolean = false,
+        gameChangerFilter: String = ""
     ): Flow<List<CardEntity>> = cardDao.searchCards(
-        query.trim(), type, rarity, bookmarkedOnly, maxCmc, colors.joinToString(""), limit, multiColorOnly, commanderOnly
+        query.trim(), type, rarity, bookmarkedOnly, maxCmc, colors.joinToString(""), limit, multiColorOnly, commanderOnly, gameChangerFilter
     )
 
     fun observeCard(cardId: String): Flow<CardEntity?> = cardDao.observeCardById(cardId)

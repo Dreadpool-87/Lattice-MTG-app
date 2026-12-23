@@ -27,5 +27,43 @@ jobs:
           keytool -genkeypair -keystore debug.keystore -storepass android \
             -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
             -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
+      - name: Test Preview release preparation
+        if: startsWith(github.head_ref, 'preview/')
+        run: python3 -m unittest discover -s scripts -p 'test_*preview*.py'
+      - name: Verify isolation of the official updater
+        run: python3 -m unittest discover -s scripts -p test_stable_updater_isolation.py
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest
+      - name: Lint Preview
+        if: startsWith(github.head_ref, 'preview/')
+        run: ./gradlew :app:lintDebug
+      - name: Build Preview for CI verification
+        if: startsWith(github.head_ref, 'preview/')
+        run: ./gradlew :app:assembleDebug
+      - name: Retain tested Preview APK for local signing
+        if: startsWith(github.head_ref, 'preview/')
+        uses: actions/upload-artifact@v6
+        with:
+          name: preview-ci-apk-not-for-installation
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify official release variant (throwaway CI key only)
+        if: startsWith(github.head_ref, 'release/')
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release-candidate.keystore
+          STORE_PASSWORD: ci-verification-only
+          KEY_PASSWORD: ci-verification-only
+        run: |
+          keytool -genkeypair -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" \
+            -alias upload -keypass "$KEY_PASSWORD" -keyalg RSA -keysize 2048 -validity 1 \
+            -dname 'CN=CI verification only'
+          ./gradlew :app:lintRelease :app:assembleRelease
+      - name: Retain verified release candidate for original-key signing
+        if: startsWith(github.head_ref, 'release/')
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-candidate-NOT-FOR-INSTALLATION
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7

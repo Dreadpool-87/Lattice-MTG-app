@@ -22,7 +22,8 @@ internal data class PersonalCardFilters(
     val query: String = "",
     val type: String = "All",
     val color: String = "All",
-    val rarity: String = "All"
+    val rarity: String = "All",
+    val gameChangerFilter: String = ""
 ) {
     fun matches(card: CardEntity): Boolean {
         val colors = card.colors.split(',').map(String::trim).filter(String::isNotBlank).toSet()
@@ -30,6 +31,7 @@ internal data class PersonalCardFilters(
             card.setCode.equals(query.trim(), ignoreCase = true)) &&
             (type == "All" || card.typeLine.contains(type, ignoreCase = true)) &&
             (rarity == "All" || card.rarity.equals(rarity, ignoreCase = true)) &&
+            com.example.domain.GameChangers.matches(card, gameChangerFilter) &&
             when (color) {
                 "All" -> true
                 "Colorless" -> colors.isEmpty()
@@ -46,7 +48,7 @@ internal fun PersonalCardFilterControls(
     modifier: Modifier = Modifier
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val active = listOf(filters.type, filters.color, filters.rarity).count { it != "All" }
+    val active = listOf(filters.type, filters.color, filters.rarity).count { it != "All" } + if (filters.gameChangerFilter.isNotEmpty()) 1 else 0
     Column(modifier = modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -68,6 +70,9 @@ internal fun PersonalCardFilterControls(
                     { it }, { onChange(filters.copy(color = it)) })
                 CollectionOrderMenu("Rarity", filters.rarity, listOf("All", "Common", "Uncommon", "Rare", "Mythic"),
                     { it }, { onChange(filters.copy(rarity = it)) })
+                val options = mapOf("" to "Any", "all" to "All Game Changers") + com.example.domain.GameChangers.categories
+                CollectionOrderMenu("Game Changers", filters.gameChangerFilter, options.keys.toList(),
+                    { options.getValue(it) }, { onChange(filters.copy(gameChangerFilter = it)) })
             }
         }
     }

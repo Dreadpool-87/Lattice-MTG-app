@@ -122,7 +122,11 @@ fun SettingsScreen(
                     .widthIn(max = 960.dp)
                     .fillMaxSize()
             ) {
-                if (!com.example.BuildConfig.APPLICATION_ID.endsWith(".preview")) {
+                if (if (BuildConfig.DEBUG) {
+                        BuildConfig.APPLICATION_ID == "com.aistudio.latticemtg.k7m2px.test.preview"
+                    } else {
+                        !BuildConfig.APPLICATION_ID.endsWith(".preview")
+                    }) {
                     item { AppUpdateSettings() }
                 }
                 if (previewSettings != null) {

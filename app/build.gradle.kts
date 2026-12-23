@@ -12,8 +12,8 @@ android {
     applicationId = "com.aistudio.latticemtg.k7m2px"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "1.6"
+    versionCode = 8
+    versionName = "1.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -46,7 +46,7 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      applicationIdSuffix = ".preview"
+      applicationIdSuffix = providers.gradleProperty("previewApplicationIdSuffix").getOrElse(".test.preview")
       versionNameSuffix = "-preview"
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -69,9 +69,8 @@ android {
 }
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
-  providers.gradleProperty("previewVersionCode").map(String::toInt).orNull?.let { code ->
-    variant.outputs.forEach { output -> output.versionCode.set(code) }
-  }
+  val previewCode = providers.gradleProperty("previewVersionCode").map(String::toInt).getOrElse(17)
+  variant.outputs.forEach { output -> output.versionCode.set(previewCode) }
 }
 
 // Some unused dependencies are commented out below instead of being removed.

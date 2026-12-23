@@ -381,7 +381,8 @@ fun LatticeRootApp(container: AppContainer) {
                             factory = DeckDetailViewModel.Factory(
                                 deckId = deckId,
                                 deckRepository = container.deckRepository,
-                                cardRepository = container.cardRepository
+                                cardRepository = container.cardRepository,
+                                collectionDao = container.vaultCollectionDao
                             )
                         )
                         DeckDetailScreen(

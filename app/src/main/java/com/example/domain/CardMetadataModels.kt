@@ -47,6 +47,27 @@ object CardJsonCodec {
         return runCatching { facesAdapter.fromJson(json).orEmpty() }.getOrDefault(emptyList())
     }
 
+    /**
+     * The catalog provides current rules and stats but may omit image URLs.
+     * Merge only artwork metadata, never old rule text, into the new faces.
+     */
+    fun mergeCatalogFaces(existingJson: String, incomingJson: String): String {
+        if (incomingJson.isBlank() || incomingJson == existingJson) return existingJson
+        val incoming = decodeFaces(incomingJson)
+        if (incoming.isEmpty()) return existingJson
+        val existing = decodeFaces(existingJson)
+        if (existing.isEmpty()) return incomingJson
+        return encodeFaces(incoming.mapIndexed { index, face ->
+            val previous = existing.firstOrNull { it.name.equals(face.name, ignoreCase = true) }
+                ?: existing.getOrNull(index)?.takeIf { oldFace ->
+                    // Same printing, same face count: a corrected name may still use the same artwork.
+                    existing.size == incoming.size && incoming.none { it.name.equals(oldFace.name, ignoreCase = true) }
+                }
+            face.copy(imageUri = face.imageUri?.takeIf { it.isNotBlank() }
+                ?: previous?.imageUri?.takeIf { it.isNotBlank() })
+        })
+    }
+
     fun encodeRulings(rulings: List<CardRulingInfo>): String {
         if (rulings.isEmpty()) return ""
         return rulingsAdapter.toJson(rulings)

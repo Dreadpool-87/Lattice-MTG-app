@@ -216,7 +216,7 @@ fun VaultScreen(
                         val active = uiState.selectedColors.size + listOf(
                             uiState.selectedType != "All", uiState.selectedRarity != "All",
                             uiState.bookmarkedOnly, uiState.maxCmcFilter != null, uiState.multiColorOnly,
-                            uiState.commanderOnly
+                            uiState.commanderOnly, uiState.gameChangerFilter.isNotEmpty()
                         ).count { it }
                         FilterChip(
                             selected = filtersExpanded,
@@ -244,6 +244,12 @@ fun VaultScreen(
                                 onClick = viewModel::toggleCommanderOnly,
                                 label = { Text("Commander legal") },
                                 modifier = Modifier.testTag("vault_commander_filter")
+                            )
+                            FilterChip(
+                                selected = uiState.gameChangerFilter.isNotEmpty(),
+                                onClick = { viewModel.setGameChangerFilter(if (uiState.gameChangerFilter.isEmpty()) "all" else "") },
+                                label = { Text("Game Changers") },
+                                modifier = Modifier.testTag("vault_game_changer_filter")
                             )
                             colorFilters.forEach { code ->
                                 val selected = code in uiState.selectedColors
@@ -290,6 +296,20 @@ fun VaultScreen(
                             )
                         }
 
+                        if (uiState.gameChangerFilter.isNotEmpty()) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            ) {
+                                (mapOf("all" to "All categories") + com.example.domain.GameChangers.categories).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = uiState.gameChangerFilter == key,
+                                        onClick = { viewModel.setGameChangerFilter(key) },
+                                        label = { Text(label) }
+                                    )
+                                }
+                            }
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier

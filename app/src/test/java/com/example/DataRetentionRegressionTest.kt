@@ -15,6 +15,8 @@ import com.example.data.repository.Appearance
 import com.example.data.repository.PreferencesRepository
 import com.example.ui.theme.ThemeBrightnessMode
 import com.example.ui.theme.WubrgTheme
+import com.example.domain.CardFaceInfo
+import com.example.domain.CardJsonCodec
 import com.example.domain.DeckAnalytics
 import com.example.domain.DelverCsvImporter
 import kotlinx.coroutines.flow.first
@@ -79,6 +81,119 @@ class DataRetentionRegressionTest {
         assertEquals("rare", updated.rarity)
         assertEquals("existing-art", updated.imageUri)
         assertTrue(updated.isBookmarked)
+    }
+
+    @Test
+    fun gameChangerMetadataSurvivesOlderPacksAndUpdatesAcrossPrintings() = runTest {
+        val dao = database.cardDao()
+        val dto = ScryfallCardDto(
+            id = "00000000-0000-4000-8000-000000000001",
+            oracleId = "00000000-0000-4000-8000-000000000000",
+            name = "Test Game Changer", isGameChanger = true, gameChangerCategory = "tutor"
+        )
+        val printing = dto.toCardEntity().copy(isBookmarked = true)
+        dao.insertIgnore(printing)
+        val older = dto.copy(isGameChanger = null, gameChangerCategory = null).toCardEntity()
+        dao.storeCatalogPrinting(older)
+        assertEquals(true, dao.getCardById(printing.id)?.isGameChanger)
+        assertTrue(dao.getCardById(printing.id)?.isBookmarked == true)
+        val variant = older.copy(id = "sf-variant", scryfallId = "variant")
+        dao.upsertPreservingState(variant)
+        assertEquals("tutor", dao.getCardById(variant.id)?.gameChangerCategory)
+        assertEquals(2, dao.searchCards("", "All", "All", false, null, "", 10, gameChangerFilter = "tutor").first().size)
+        dao.upsertPreservingState(dto.copy(isGameChanger = false, gameChangerCategory = null).toCardEntity())
+        assertEquals(false, dao.getCardById(variant.id)?.isGameChanger)
+        assertEquals(null, dao.getCardById(variant.id)?.gameChangerCategory)
+        assertTrue(dao.searchCards("", "All", "All", false, null, "", 10, gameChangerFilter = "all").first().isEmpty())
+    }
+
+    @Test
+    fun identicalGameChangerMetadataDoesNotWriteAndChangesAreNullSafe() = runTest {
+        val dao = database.cardDao()
+        val card = ScryfallCardDto(
+            id = "00000000-0000-4000-8000-000000000001",
+            oracleId = "00000000-0000-4000-8000-000000000000",
+            name = "Fixture", isGameChanger = true, gameChangerCategory = "tutor"
+        ).toCardEntity()
+        val variant = card.copy(id = "variant", scryfallId = "variant", isGameChanger = null, gameChangerCategory = null)
+        val custom = card.copy(id = "custom", scryfallId = "custom", metadataStatus = CardMetadataStatus.CUSTOM)
+        listOf(card, variant, custom).forEach { dao.insertIgnore(it) }
+        assertEquals(1, dao.updateGameChanger(card.oracleId, true, "tutor"))
+        assertEquals(0, dao.updateGameChanger(card.oracleId, true, "tutor"))
+        assertEquals(2, dao.updateGameChanger(card.oracleId, true, "combo"))
+        assertEquals(2, dao.updateGameChanger(card.oracleId, false, null))
+        assertEquals(0, dao.updateGameChanger(card.oracleId, false, null))
+        assertEquals(false, dao.getCardById(variant.id)?.isGameChanger)
+        assertEquals(null, dao.getCardById(variant.id)?.gameChangerCategory)
+        assertEquals("tutor", dao.getCardById(custom.id)?.gameChangerCategory)
+    }
+
+    @Test
+    fun refreshingDoubleFacedCardUpdatesBothFacesAndKeepsCachedArtwork() = runTest {
+        val dao = database.cardDao()
+        val printing = ScryfallCardDto(
+            id = "00000000-0000-4000-8000-000000000001",
+            name = "Front // Back"
+        ).toCardEntity()
+        val oldFaces = listOf(
+            CardFaceInfo("Front", "{1}", "Creature", "Old front", "1", "1", imageUri = "front-art"),
+            CardFaceInfo("Back", "", "Land", "Old back", imageUri = "back-art")
+        )
+        val saved = printing.copy(id = "saved", isBookmarked = true, imageUri = "front-art",
+            cardFacesJson = CardJsonCodec.encodeFaces(oldFaces), rulingsJson = "stored-rulings")
+        dao.insertIgnore(saved)
+        val newFaces = listOf(
+            CardFaceInfo("Front", "{2}", "Creature", "New front", "2", "3"),
+            CardFaceInfo("Back", "", "Artifact", "New back")
+        )
+        val fresh = printing.copy(oracleText = "New front // New back",
+            cardFacesJson = CardJsonCodec.encodeFaces(newFaces), cachedAt = saved.cachedAt + 1)
+        dao.storeCatalogPrinting(fresh)
+        val updated = checkNotNull(dao.getCardById(saved.id))
+        assertEquals(1, dao.getCardCount())
+        assertEquals(fresh.oracleText, updated.oracleText)
+        assertEquals(newFaces.mapIndexed { i, face -> face.copy(imageUri = oldFaces[i].imageUri) },
+            CardJsonCodec.decodeFaces(updated.cardFacesJson))
+        assertEquals("front-art", updated.imageUri)
+        assertEquals("stored-rulings", updated.rulingsJson)
+        assertTrue(updated.isBookmarked)
+        dao.storeCatalogPrinting(fresh.copy(cachedAt = fresh.cachedAt + 10))
+        assertEquals(updated, dao.getCardById(saved.id))
+        dao.storeCatalogPrinting(fresh.copy(cardFacesJson = ""))
+        assertEquals(updated.cardFacesJson, dao.getCardById(saved.id)?.cardFacesJson)
+    }
+
+    @Test
+    fun catalogFaceArtworkFollowsFaceIdentityWhenOrderChanges() {
+        val old = listOf(CardFaceInfo("Front", imageUri = "front-art"), CardFaceInfo("Back", imageUri = "back-art"))
+        val fresh = listOf(CardFaceInfo("Back", oracleText = "New back"), CardFaceInfo("Front", oracleText = "New front"))
+        val merged = CardJsonCodec.decodeFaces(CardJsonCodec.mergeCatalogFaces(
+            CardJsonCodec.encodeFaces(old), CardJsonCodec.encodeFaces(fresh)))
+        assertEquals(listOf("Back", "Front"), merged.map { it.name })
+        assertEquals(listOf("back-art", "front-art"), merged.map { it.imageUri })
+        assertEquals(listOf("New back", "New front"), merged.map { it.oracleText })
+    }
+
+    @Test
+    fun commanderAnalyticsCountsCommandZoneAndShowsUnknownWithoutCountingSideboard() = runTest {
+        val dao = database.cardDao()
+        val card = StarterCards.cards.first().copy(id = "gc", isGameChanger = true, gameChangerCategory = "fastmana")
+        val unknown = card.copy(id = "unknown-gc", isGameChanger = null, gameChangerCategory = null)
+        val side = card.copy(id = "side-gc")
+        listOf(card, unknown, side).forEach { dao.insertIgnore(it) }
+        val deckId = database.deckDao().insertDeckWithEntries(
+            DeckEntity(name = "Commander test", format = "Commander"),
+            listOf(
+                DeckEntryEntity(deckId = 0, cardId = card.id, quantity = 1, zone = DeckZones.COMMANDER),
+                DeckEntryEntity(deckId = 0, cardId = unknown.id, quantity = 2),
+                DeckEntryEntity(deckId = 0, cardId = side.id, quantity = 1, zone = DeckZones.SIDEBOARD)
+            )
+        )
+        val note = DeckAnalytics.analyze(checkNotNull(database.deckDao().getDeckWithEntriesOnce(deckId)))
+            .validationNotes.single { it.title.startsWith("Game Changers:") }
+        assertEquals("Game Changers: 1", note.title)
+        assertTrue(note.detail.contains("Permanent fast mana: 1"))
+        assertTrue(note.detail.contains("2 cards have unknown status"))
     }
 
     @Test
