@@ -442,7 +442,7 @@ object SynergyAnalyzerEngine {
     fun analyzeDeck(deckWithEntries: DeckWithEntries): SynergyAnalyzerReport {
         val playable = deckWithEntries.entries.filter {
             it.entry.zone == DeckZones.MAINBOARD || it.entry.zone == DeckZones.COMMANDER
-        }
+        }.map { entry -> entry.copy(card = entry.card.copy(synergyTags = CardIntelligence.tags(entry.card).joinToString(","))) }
         val playableTotal = playable.sumOf { it.entry.quantity }
 
         val roles = computeRoleCounts(playable, playableTotal)

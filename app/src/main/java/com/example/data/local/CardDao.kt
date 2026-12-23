@@ -204,14 +204,16 @@ interface CardDao {
         if (existing == null) {
             insertIgnore(resolved)
         } else {
-            updateCardInPlace(resolved.copy(
+            val merged = resolved.copy(
                 id = existing.id,
-                rarity = existing.rarity.takeUnless { it == "unknown" } ?: card.rarity,
+                rarity = card.rarity.takeUnless { it == "unknown" } ?: existing.rarity,
                 isBookmarked = existing.isBookmarked,
                 imageUri = existing.imageUri,
                 rulingsJson = existing.rulingsJson,
                 cardFacesJson = existing.cardFacesJson.ifBlank { card.cardFacesJson }
-            ))
+            )
+            // Preserve timestamps for identical records and avoid needless Room writes.
+            if (merged.copy(cachedAt = existing.cachedAt) != existing) updateCardInPlace(merged)
         }
     }
 

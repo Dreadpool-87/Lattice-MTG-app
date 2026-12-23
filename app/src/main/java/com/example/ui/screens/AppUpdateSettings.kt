@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
+import com.example.PreviewLog
 import com.example.data.repository.AppRelease
 import com.example.data.repository.AppUpdates
 import com.example.data.repository.AppUpdateChannel
@@ -41,15 +42,21 @@ internal fun AppUpdateSettings() {
     var status by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
+    val installedCode = remember(context) {
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+    }
     val isPreview = AppUpdateChannel.forPackage(context.packageName) == AppUpdateChannel.PREVIEW
     SettingsSectionCard(title = if (isPreview) "Preview updates" else "App updates", icon = Icons.Filled.Refresh) {
-        Text("Installed version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
+        Text(if (isPreview) "Installed Preview build $installedCode" else "Installed version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         OutlinedButton(
             enabled = !busy,
             onClick = {
                 busy = true
                 scope.launch {
+                    var stage = "checking release index"
                     try {
                         val update = release
                         if (update == null) {
@@ -59,13 +66,16 @@ internal fun AppUpdateSettings() {
                                 ?: if (isPreview) "No newer published Preview update is available."
                                 else "No newer published update is available."
                         } else if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                            stage = "requesting installation permission"
                             status = "Allow installs from Lattice MTG, then return and tap Update again."
                             context.startActivity(
                                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                             )
                         } else {
+                            stage = "downloading and verifying APK"
                             status = "Downloading and checking the update…"
                             val apk = AppUpdates.download(context, update)
+                            stage = "opening Android installer"
                             val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW)
@@ -78,8 +88,9 @@ internal fun AppUpdateSettings() {
                         throw cancelled
                     } catch (error: Exception) {
                         release = null
-                        status = if (isPreview && error is java.io.IOException) {
-                            error.message ?: "Could not prepare the Preview update."
+                        PreviewLog.record("App updates", "Failed while $stage: ${error.javaClass.simpleName}")
+                        status = if (isPreview) {
+                            "Preview update failed while $stage (${error.javaClass.simpleName}). Check the debug log or download the verified Preview APK manually."
                         } else "Could not prepare the update. Check your connection and try again."
                     } finally {
                         busy = false

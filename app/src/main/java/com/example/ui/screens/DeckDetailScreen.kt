@@ -102,6 +102,7 @@ fun DeckDetailScreen(
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val playtestState = rememberSaveableStateHolder()
+    val intelligenceTrials = remember(deckWithEntries?.deck?.id) { DeckIntelligenceTrialState() }
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddPicker by remember { mutableStateOf(false) }
@@ -258,6 +259,10 @@ fun DeckDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
+                        item {
+                            DeckIntelligencePanel(deckWithEntries, viewModel, intelligenceTrials,
+                                onInspect = { card -> inspectedCard = listOf(card) to card })
+                        }
                         item {
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
