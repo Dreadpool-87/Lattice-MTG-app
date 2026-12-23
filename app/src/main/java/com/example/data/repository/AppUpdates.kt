@@ -11,10 +11,14 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
+import org.json.JSONException
 import org.json.JSONObject
+
+internal class UpdateIndexException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 internal data class AppRelease(val tag: String, val versionCode: Long, val sha256: String)
 
@@ -31,7 +35,7 @@ internal enum class AppUpdateChannel(
     fun parseManifest(json: JSONObject): AppRelease {
         if (this == PREVIEW && (json.optString("channel") != "preview" ||
                 json.optString("packageName") != packageName)) {
-            throw IOException("The update index belongs to a different channel or app.")
+            throw UpdateIndexException("The update index belongs to a different channel or app.")
         }
         return AppRelease(json.getString("tag"), json.getLong("versionCode"), json.getString("sha256"))
             .also(::validateRelease)
@@ -72,6 +76,19 @@ internal enum class AppUpdateChannel(
         }
     }
 
+    fun releasePageUrl(release: AppRelease): String {
+        validateRelease(release)
+        return "$RELEASES/tag/${release.tag}"
+    }
+
+    fun decodeManifest(text: String): AppRelease = try {
+        parseManifest(JSONObject(text))
+    } catch (error: JSONException) {
+        throw UpdateIndexException("The update index is not valid release JSON.", error)
+    } catch (error: IllegalArgumentException) {
+        throw UpdateIndexException("The update index contains invalid release metadata.", error)
+    }
+
     fun downloadUrl(release: AppRelease): String {
         validateRelease(release)
         return "$RELEASES/download/${release.tag}/$apkName"
@@ -94,14 +111,16 @@ internal object AppUpdates {
 
     suspend fun latest(context: Context): AppRelease? = withContext(Dispatchers.IO) {
         val channel = AppUpdateChannel.forPackage(context.packageName) ?: return@withContext null
-        val request = Request.Builder().url(channel.manifestUrl).build()
+        val request = Request.Builder().url(channel.manifestUrl).apply {
+            if (channel == AppUpdateChannel.PREVIEW) cacheControl(CacheControl.FORCE_NETWORK)
+        }.build()
         client.newCall(request).execute().use { response ->
-            if (response.code == 404) return@withContext null
+            if (response.code == 404 && channel == AppUpdateChannel.STABLE) return@withContext null
             val body = response.body ?: throw IOException("Empty release response.")
-            if (!response.isSuccessful) throw IOException("Update server returned HTTP ${response.code}.")
+            if (!response.isSuccessful) throw UpdateIndexException("Update server returned HTTP ${response.code}.")
             val source = body.source()
-            if (source.request(4097)) throw IOException("Invalid release information.")
-            val release = channel.parseManifest(JSONObject(source.readUtf8()))
+            if (source.request(4097)) throw UpdateIndexException("Invalid release information.")
+            val release = channel.decodeManifest(source.readUtf8())
             val installed = context.packageManager.getPackageInfo(context.packageName, 0)
             channel.newerRelease(release, versionCode(installed))
         }

@@ -59,6 +59,18 @@ class AppUpdateChannelTest {
     }
 
     @Test
+    fun previewIndexDecodeFailsClearlyAndManualLinkStaysInChannel() {
+        assertEquals(update, preview.decodeManifest(manifest().toString()))
+        assertThrows(IOException::class.java) { preview.decodeManifest("<html>not an index</html>") }
+        assertThrows(IOException::class.java) { preview.decodeManifest(manifest(code = 14).toString()) }
+        assertThrows(IOException::class.java) { preview.decodeManifest(manifest().apply { remove("sha256") }.toString()) }
+        assertTrue(preview.releasePageUrl(update).endsWith("/tag/android-preview-v13"))
+        assertThrows(IllegalArgumentException::class.java) {
+            preview.releasePageUrl(AppRelease("android-v1.6", 7, hash))
+        }
+    }
+
+    @Test
     fun previewNeverOffersSameOrOlderVersion() {
         assertEquals(update, preview.newerRelease(update, 12))
         assertNull(preview.newerRelease(update, 13))
