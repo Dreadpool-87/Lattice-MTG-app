@@ -24,6 +24,7 @@ import com.example.PreviewLog
 import com.example.data.repository.AppRelease
 import com.example.data.repository.AppUpdates
 import com.example.data.repository.AppUpdateChannel
+import com.example.data.repository.UpdateIndexException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -41,6 +42,7 @@ internal fun AppUpdateSettings() {
     ) { mutableStateOf<AppRelease?>(null) }
     var status by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var failed by rememberSaveable { mutableStateOf(false) }
 
     val installedCode = remember(context) {
         @Suppress("DEPRECATION")
@@ -55,6 +57,7 @@ internal fun AppUpdateSettings() {
             enabled = !busy,
             onClick = {
                 busy = true
+                failed = false
                 scope.launch {
                     var stage = "checking release index"
                     try {
@@ -63,7 +66,7 @@ internal fun AppUpdateSettings() {
                             status = "Checking for updates…"
                             release = AppUpdates.latest(context)
                             status = release?.let { "Version ${it.tag} is available." }
-                                ?: if (isPreview) "No newer published Preview update is available."
+                                ?: if (isPreview) "You are up to date (Preview build $installedCode)."
                                 else "No newer published update is available."
                         } else if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
                             stage = "requesting installation permission"
@@ -87,10 +90,12 @@ internal fun AppUpdateSettings() {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        release = null
-                        PreviewLog.record("App updates", "Failed while $stage: ${error.javaClass.simpleName}")
+                        if (stage == "checking release index" || !isPreview) release = null
+                        failed = true
+                        val reason = (error as? UpdateIndexException)?.message ?: error.javaClass.simpleName
+                        PreviewLog.record("App updates", "Failed while $stage: $reason")
                         status = if (isPreview) {
-                            "Preview update failed while $stage (${error.javaClass.simpleName}). Check the debug log or download the verified Preview APK manually."
+                            "Preview update failed while $stage ($reason). Check the debug log or download the verified Preview APK manually."
                         } else "Could not prepare the update. Check your connection and try again."
                     } finally {
                         busy = false
@@ -98,7 +103,24 @@ internal fun AppUpdateSettings() {
                 }
             }
         ) {
-            Text(if (release == null) "Check for updates" else "Update")
+            Text(if (release == null) "Check for updates" else if (failed && isPreview) "Retry update" else "Update")
+        }
+        if (isPreview && (failed || release != null)) {
+            OutlinedButton(enabled = !busy, onClick = {
+                try {
+                    val page = release?.let(AppUpdateChannel.PREVIEW::releasePageUrl)
+                        ?: "https://github.com/Dreadpool-87/Lattice-MTG-app/releases"
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page)))
+                } catch (_: Exception) {
+                    status = "Could not open the browser. Visit the Lattice MTG GitHub releases page and choose an android-preview release."
+                }
+            }) { Text("Open Preview release in browser") }
+            if (release == null) Text("Choose only an android-preview-v release, not the stable app.", style = MaterialTheme.typography.bodySmall)
+            if (failed && release != null) OutlinedButton(enabled = !busy, onClick = {
+                release = null
+                failed = false
+                status = null
+            }) { Text("Check again") }
         }
     }
 }
