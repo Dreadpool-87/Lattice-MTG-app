@@ -240,7 +240,7 @@ data class ScryfallCardDto(
         if ("artifact" in lowerType || "artifact" in lowerOracle) tags.add("Artifact")
         if ("land" in lowerType) tags.add("Land")
         if ("draw" in lowerOracle && "card" in lowerOracle) tags.add("Card Draw")
-        if ("add {" in lowerOracle || "search your library for a" in lowerOracle && "land" in lowerOracle || "treasure" in lowerOracle) tags.add("Ramp")
+        if (com.example.domain.CardChecks.suggestsRamp(type, oracle)) tags.add("Ramp")
         if ("destroy target" in lowerOracle || "exile target" in lowerOracle || "damage to any target" in lowerOracle) tags.add("Removal")
         if ("counter target" in lowerOracle) tags.add("Countermagic")
         if ("create a" in lowerOracle && "token" in lowerOracle) tags.add("Tokens")

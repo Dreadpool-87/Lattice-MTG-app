@@ -233,6 +233,7 @@ object DeckAnalytics {
         // 1. Deck / Zone Size Check
         if (isCommander) {
             notes.add(GameChangers.commanderNote(playable))
+            notes.addAll(CardChecks.commanderIdentity(deckWithEntries))
             if (playableCount == 100) {
                 notes.add(ValidationNote("Commander Zone Size (100/100)", "Exact 100 cards including Commander.", false))
             } else {
@@ -402,13 +403,14 @@ object DeckAnalytics {
             add(if (isCommander) "Commander 100-card count" else "60-card mainboard count")
             add(if (isCommander) "cross-printing singleton limit" else "cross-printing 4-copy limit")
             add("unresolved card legality check")
+            if (isCommander && deckWithEntries.commanderEntries.isNotEmpty()) add("stored color identity comparison where available")
             if (checkedSnapshot) add("cached $format legality snapshot")
             if (playableCount > 0) add("land ratio heuristic")
         }
         notes.add(
             ValidationNote(
                 "Checks Performed (Partial Local Check)",
-                "Executed locally: ${performed.joinToString(", ")}. Not verified: live Scryfall banlist updates, Commander color-identity rules, or full tournament validation.",
+                "Executed locally: ${performed.joinToString(", ")}. Not verified: live Scryfall banlist updates, commander eligibility and special deckbuilding exceptions, or full tournament validation.",
                 false
             )
         )
