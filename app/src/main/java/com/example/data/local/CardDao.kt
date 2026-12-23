@@ -3,6 +3,7 @@ package com.example.data.local
 import androidx.room.Dao
 import com.example.data.repository.ArtworkCard
 import com.example.data.repository.ArtworkOption
+import com.example.domain.CardJsonCodec
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -133,8 +134,12 @@ interface CardDao {
     @Query("SELECT * FROM cards WHERE oracleId = :oracleId AND metadataStatus = 'VERIFIED' AND isGameChanger IS NOT NULL LIMIT 1")
     suspend fun knownGameChanger(oracleId: String): CardEntity?
 
-    @Query("UPDATE cards SET isGameChanger = :flag, gameChangerCategory = :category WHERE oracleId = :oracleId AND metadataStatus = 'VERIFIED'")
-    suspend fun updateGameChanger(oracleId: String, flag: Boolean, category: String?)
+    @Query("""
+        UPDATE cards SET isGameChanger = :flag, gameChangerCategory = :category
+        WHERE oracleId = :oracleId AND metadataStatus = 'VERIFIED'
+          AND (isGameChanger IS NOT :flag OR gameChangerCategory IS NOT :category)
+    """)
+    suspend fun updateGameChanger(oracleId: String, flag: Boolean, category: String?): Int
 
     @Query("UPDATE cards SET isGameChanger = 1, gameChangerCategory = :category WHERE oracleId = :oracleId AND metadataStatus = 'VERIFIED' AND isGameChanger IS NULL")
     suspend fun backfillGameChanger(oracleId: String, category: String)
@@ -208,9 +213,9 @@ interface CardDao {
                 id = existing.id,
                 rarity = card.rarity.takeUnless { it == "unknown" } ?: existing.rarity,
                 isBookmarked = existing.isBookmarked,
-                imageUri = existing.imageUri,
+                imageUri = existing.imageUri?.takeIf { it.isNotBlank() } ?: card.imageUri,
                 rulingsJson = existing.rulingsJson,
-                cardFacesJson = existing.cardFacesJson.ifBlank { card.cardFacesJson }
+                cardFacesJson = CardJsonCodec.mergeCatalogFaces(existing.cardFacesJson, card.cardFacesJson)
             )
             // Preserve timestamps for identical records and avoid needless Room writes.
             if (merged.copy(cachedAt = existing.cachedAt) != existing) updateCardInPlace(merged)
